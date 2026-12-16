@@ -9,11 +9,11 @@ endif
 
 all: navigator$(EXT)
 
-navigator$(EXT): main.c art.h analysis.h flight.c flight.h
-	$(CC) $(CFLAGS) main.c flight.c -o $@ $(LIBS)
+navigator$(EXT): main.c art.h analysis.h flight.c flight.h energy.c energy.h
+	$(CC) $(CFLAGS) main.c flight.c energy.c -o $@ $(LIBS)
 
-test: test_flight.c flight.c flight.h
-	$(CC) $(CFLAGS) test_flight.c flight.c -o test_flight$(EXT) -lm
+test: test_flight.c flight.c flight.h energy.c energy.h
+	$(CC) $(CFLAGS) test_flight.c flight.c energy.c -o test_flight$(EXT) -lm
 	./test_flight$(EXT)
 
 run: all

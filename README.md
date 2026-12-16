@@ -16,6 +16,8 @@ make
 | Kontrol | Fungsi |
 |---|---|
 | A | Buka atau tutup Numerical Analysis dari perencanaan dan laporan penerbangan |
+| T | Pilih Trapesium atau Simpson 1/3 untuk indikator energi saat perencanaan |
+| E | Tukar tampilan Energy dan Solver di Numerical Analysis |
 | G | Aktifkan atau matikan tarikan planet saat merencanakan perjalanan |
 | Tab | Tukar Euler eksplisit dan Runge–Kutta orde 4 |
 | Kiri / Kanan | Geser pilihan langkah waktu h antara 1, 0,5, 0,25, 0,125 dan 0,05 detik |
@@ -41,6 +43,42 @@ Tekan **A** atau klik **Analysis**. Panel menghitung ulang kedua metode dengan L
 Euler mengevaluasi fungsi turunan satu kali per langkah, RK4 empat kali. Jika satu langkah melewati portal, solver juga menghitung 40 percobaan bagi dua dan satu langkah ulang hingga titik potong. Contohnya, pada Lift 160 px/s, planet aktif dan h = 1 s, masing-masing metode menyimpan 4 langkah. Total evaluasinya 45 untuk Euler dan 180 untuk RK4.
 
 Kolom **Mean time (us)** menunjukkan rata-rata waktu per simulasi dalam mikrodetik dari 256 pengulangan setiap kali panel dibuka. Pengukuran mencakup integrasi dan pencarian portal, serta mengecualikan penghitungan acuan dan rendering. Waktu bergantung pada perangkat dan beban sistem. Jumlah evaluasi fungsi dapat dibandingkan antarperangkat.
+
+## Modul 8 — Konsumsi energi
+
+Tekan **T** saat perencanaan untuk memilih metode pada indikator energi. Setiap percobaan dimulai dengan 100 kJ dan memakai Simpson 1/3 secara default saat game dibuka. Penghitungan berhenti di bidang portal. Laporan menampilkan energi yang dipakai dan sisanya. Energi menjadi ukuran efisiensi perjalanan, sedangkan hasil misi tetap mengikuti posisi kereta di portal.
+
+Tekan **A** lalu **E** untuk membuka perbandingan energi. Gunakan **Tab** untuk beralih antara lintasan Euler dan RK4 serta **kiri / kanan** untuk mengganti h. Grafik memperlihatkan daya terhadap waktu. Luas di bawah kurva mewakili energi yang dikonsumsi. Tabel memuat daya di titik tengah dan akhir langkah serta energi kumulatif dari kedua metode. Baris nol menunjukkan keadaan awal.
+
+![Grafik daya dan perbandingan integrasi numerik](docs/energy.png)
+
+### Model dan integrasi
+
+Model permainan menggunakan daya dasar 4 kW dan tambahan yang bergantung pada kecepatan dalam px/s. Koefisien dipilih untuk simulasi ini. Implementasi ada di [energy.c](energy.c).
+
+```text
+P(t) = 4 + 0.0004 (vx(t)^2 + vy(t)^2)      [kW]
+E(T) = integral P(t) dt dari 0 sampai T    [kJ]
+```
+
+Setiap langkah berdurasi aktual dt dibagi menjadi dua subinterval sama panjang, termasuk langkah terakhir yang dipotong di portal. Kedua metode menggunakan daya awal P0, tengah Pm, dan akhir P1 yang sama. Dengan n langkah tersedia 2n + 1 sampel daya unik.
+
+```text
+Trapesium komposit    dE = dt (P0 + 2 Pm + P1) / 4
+Simpson 1/3           dE = dt (P0 + 4 Pm + P1) / 6
+```
+
+Kecepatan diinterpolasi linear antarhasil solver sebelum menghitung daya. Karena itu, daya berbentuk kuadratik pada tiap langkah dan Simpson tepat untuk kurva interpolasi tersebut. Solusi gerak Euler atau RK4 tetap memiliki galat. **Absolute difference** mengukur selisih mutlak dua estimasi energi pada lintasan yang sama. Galat terhadap energi fisik yang sebenarnya tidak diketahui. Indikator selama animasi menghitung ulang sebagian langkah dari waktu simulasi sehingga hasil tidak bergantung pada FPS.
+
+Hasil uji dengan RK4, Lift 160 px/s dan planet aktif.
+
+| h (s) | Trapesium (kJ) | Simpson 1/3 (kJ) | Selisih (kJ) |
+|---:|---:|---:|---:|
+| 1 | 80,982800 | 80,631404 | 0,351396 |
+| 0,5 | 81,008180 | 80,918297 | 0,089883 |
+| 0,25 | 81,012645 | 80,989791 | 0,022854 |
+| 0,125 | 81,013763 | 81,008046 | 0,005717 |
+| 0,05 | 81,014107 | 81,013192 | 0,000916 |
 
 ## Demo gravitasi planet
 
@@ -80,7 +118,7 @@ make test
 .\navigator.exe --check
 ```
 
-Tes pertama berjalan tanpa grafis dan memeriksa batas tabrakan, langkah Euler, hasil simulasi, interpolasi dan konvergensi. Tes kedua memerlukan konteks grafis Raylib. Tes menjalankan dua peluncuran dengan jendela tersembunyi, memeriksa kontrol, fase animasi serta navigasi panel analisis, dan menghasilkan sepuluh berkas `check-*.png`. Kode keluar 0 menandakan lulus.
+Tes pertama berjalan tanpa grafis dan memeriksa batas tabrakan, langkah Euler, hasil simulasi, interpolasi dan konvergensi. Pengujian energi mencakup daya konstan, polinom kubik, langkah terakhir yang lebih pendek, dan 280 konfigurasi penerbangan. Tes kedua memerlukan konteks grafis Raylib. Tes menjalankan dua peluncuran dengan jendela tersembunyi, memeriksa kontrol, fase animasi serta navigasi panel analisis, dan menghasilkan sebelas berkas `check-*.png`. Kode keluar 0 menandakan lulus.
 
 Hasil uji saat planet aktif pada Lift = 160 px/s dengan y acuan sekitar 399,145669 px.
 

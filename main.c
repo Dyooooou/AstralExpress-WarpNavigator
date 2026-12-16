@@ -1,5 +1,6 @@
 #include "art.h"
 #include "flight.h"
+#include "energy.h"
 #include "rlgl.h"
 #include <string.h>
 
@@ -9,9 +10,11 @@ typedef struct {
     float time;
     Solver method;
     int stepIndex, boost;
-    bool planet;
+    bool planet, trapezoid;
+    EnergyProfile energy;
     Flight flight;
 } Game;
+static const Rectangle meterButton={615,92,190,32};
 static const Rectangle gravityButton={807,21,190,40};
 static const double steps[]={1,.5,.25,.125,.05};
 static const Color gold={255,208,126,255}, mint={90,237,209,255},
@@ -269,6 +272,8 @@ static void input(Game *g,Vector2 mouse,bool click) {
         if(hit[3] || IsKeyPressed(KEY_SPACE)) transition(g,PLAN);
         return;
     }
+    if(IsKeyPressed(KEY_T) || (click && CheckCollisionPointRec(mouse,meterButton)))
+        g->trapezoid=!g->trapezoid;
     bool toggle=IsKeyPressed(KEY_G) || (click && CheckCollisionPointRec(mouse,gravityButton));
     if(toggle) g->planet=!g->planet;
     bool swap=IsKeyPressed(KEY_TAB) || hit[0];
@@ -282,8 +287,10 @@ static void input(Game *g,Vector2 mouse,bool click) {
     int minimum=g->planet?130:100;
     if(g->boost<minimum) g->boost=minimum;
     if(g->boost>180) g->boost=180;
-    if(toggle || swap || change || delta)
+    if(toggle || swap || change || delta) {
         g->flight=simulate(g->method,steps[g->stepIndex],g->boost,g->planet);
+        g->energy=energyProfile(&g->flight);
+    }
     if(IsKeyPressed(KEY_SPACE) || hit[3]) transition(g,FLY);
 }
 
@@ -308,6 +315,18 @@ static void hud(const Game *g,Vector2 mouse) {
     center(mono,g->planet?"G   PLANET ON":"G   PLANET OFF",902,32,16,accent);
     DrawCircle(1043,41,4,plan?gold:c);
     label(mono,names[g->phase],1061,31,18,plan?gold:c);
+    double elapsed=plan?0:g->phase==FLY?g->time:f->duration;
+    Energy used=energyAt(f,&g->energy,elapsed);
+    double spent=g->trapezoid?used.trap:used.simpson;
+    double remaining=CAPACITY_KJ-spent;
+    Color energyColor=g->trapezoid?gold:mint;
+    if(plan || g->phase==FLY){
+        if(plan) chip(meterButton,g->trapezoid?"T   Trapezoid":"T   Simpson 1/3",energyColor,mouse,false);
+        else label(mono,g->trapezoid?"Trapezoid":"Simpson 1/3",651,100,17,energyColor);
+        DrawRectangle(822,104,178,9,grid);
+        DrawRectangle(822,104,178*remaining/CAPACITY_KJ,9,energyColor);
+        label(mono,TextFormat("%.2f / %d kJ",remaining,CAPACITY_KJ),1016,99,17,pale);
+    }
     if(report){
         DrawRectangle(0,83,1280,455,Fade(ink,.66f));
         center(mono,"F L I G H T   R E P O R T",640,194,18,c);
@@ -315,7 +334,9 @@ static void hud(const Game *g,Vector2 mouse) {
         center(mono,TextFormat("Gate offset  %+.2f px     /     Safe range  abs(dy) < 70 px",f->offset),640,313,20,c);
         const char *hint=f->outcome==CLEAR?"Try a different step size and compare the error.":
             f->offset<0?"Too high. Reduce lift or try a smaller step.":"Too low. Increase lift and check the trajectory.";
-        center(mono,hint,640,373,18,pale);
+        center(mono,hint,640,365,18,pale);
+        center(mono,TextFormat("%s    /    %.3f kJ used    /    %.3f kJ remaining",
+            g->trapezoid?"Trapezoid":"Simpson 1/3",spent,remaining),640,429,19,energyColor);
     }
     if(plan || g->phase==FLY){
         DrawLineEx((Vector2){38,113},(Vector2){66,113},3,c);
@@ -336,7 +357,6 @@ static void hud(const Game *g,Vector2 mouse) {
     label(mono,"ABS. ERROR",647,561,17,muted);
     label(mono,f->error<.0001?"<0.0001 px":TextFormat("%.4f px",f->error),769,560,19,pale);
     label(mono,"FLIGHT TIME",952,561,17,muted);
-    float elapsed=plan?0:g->phase==FLY?g->time:f->duration;
     label(mono,TextFormat("%.2f / %.2f s",elapsed,f->duration),1081,560,19,pale);
     const char *captions[]={"TAB    /    SOLVER","LEFT - RIGHT    /    STEP","DOWN - UP    /    LIFT","SPACE"};
     const char *values[]={g->method==RK4?"Runge-Kutta 4":"Euler",TextFormat("%.3g s",f->h),
@@ -373,6 +393,7 @@ int main(int argc,char **argv) {
     SetTextureFilter(screen.texture,TEXTURE_FILTER_BILINEAR);
     Game game={.method=EULER,.boost=160,.planet=true};
     game.flight=simulate(game.method,1,160,game.planet);
+    game.energy=energyProfile(&game.flight);
     float clock=0;
     int frame=0, screenshots=0;
     bool failed=false;
@@ -385,6 +406,9 @@ int main(int argc,char **argv) {
         clock+=dt;
         if(check){
             if(frame==0) {
+                input(&game,(Vector2){700,110},true);
+                if(!game.trapezoid) failed=true;
+                input(&game,(Vector2){700,110},true);
                 input(&game,(Vector2){900,41},true);
                 if(game.planet || game.flight.duration!=DURATION) failed=true;
                 input(&game,(Vector2){900,41},true);
@@ -406,7 +430,18 @@ int main(int argc,char **argv) {
                 input(&game,(Vector2){430,40},true);
                 if(!analysis.open || analysis.runs[game.method][game.stepIndex].error!=game.flight.error) failed=true;
             }
-            if(frame==451) {
+            if(frame==451 || frame==455) {
+                input(&game,(Vector2){955,40},true);
+                if(!analysis.energyView) failed=true;
+                const Flight *run=&analysis.runs[analysis.method][analysis.index];
+                EnergyProfile profile=energyProfile(run);
+                Energy applied=energyAt(&game.flight,&game.energy,game.flight.duration);
+                if(profile.cumulative[run->count].simpson!=applied.simpson ||
+                   profile.cumulative[run->count].trap!=applied.trap) failed=true;
+            }
+            if(frame==452) {
+                input(&game,(Vector2){955,40},true);
+                if(analysis.energyView) failed=true;
                 input(&game,(Vector2){610,350},true);
                 input(&game,(Vector2){250,425},true);
                 input(&game,(Vector2){1210,420},true);
@@ -444,13 +479,13 @@ int main(int argc,char **argv) {
                 (frame==360 && game.phase!=TUNNEL) ||
                 (frame==449 && (game.phase!=REPORT || game.flight.outcome!=CLEAR))) failed=true;
             if(frame==0 || frame==262 || frame==134 || frame==200 || frame==360 || frame==449 ||
-               frame==450 || frame==451 || frame==452 || frame==454){
+               frame==450 || frame==451 || frame==452 || frame==454 || frame==455){
                 Image img=LoadImageFromTexture(screen.texture);
                 ImageFlipVertical(&img);
                 screenshots+=ExportImage(img,TextFormat("check-%d.png",frame));
                 UnloadImage(img);
             }
-            if(++frame==455) break;
+            if(++frame==456) break;
         }
     }
     UnloadRenderTexture(screen);
@@ -459,5 +494,5 @@ int main(int argc,char **argv) {
     if(title.texture.id!=GetFontDefault().texture.id) UnloadFont(title);
     if(mono.texture.id!=GetFontDefault().texture.id) UnloadFont(mono);
     CloseWindow();
-    return check && (failed || screenshots!=10);
+    return check && (failed || screenshots!=11);
 }

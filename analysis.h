@@ -1,7 +1,7 @@
 // Numerical analysis view. Uses the same step choices and drawing helpers as the HUD.
 enum { STEP_COUNT=sizeof steps/sizeof steps[0], PAGE_ROWS=6, RUNS=256 };
 typedef struct {
-    bool open;
+    bool open, energyView;
     Solver method;
     int index, page;
     Flight runs[2][STEP_COUNT];
@@ -9,12 +9,13 @@ typedef struct {
 } Analysis;
 
 static const Rectangle analysisButton={367,21,175,40}, closeButton={1092,22,150,42},
-    prevPage={1077,413,40,32}, nextPage={1191,413,40,32},
+    energyButton={891,22,178,42}, prevPage={1077,413,40,32}, nextPage={1191,413,40,32},
     eulerTab={229,411,103,34}, rkTab={338,411,88,34};
 static const Color panelBg={19,29,51,255}, grid={47,61,86,255};
 
 static void openAnalysis(Analysis *a, const Game *g) {
     a->open=true;
+    a->energyView=false;
     a->method=g->method;
     a->index=g->stepIndex;
     a->page=0;
@@ -45,6 +46,8 @@ static void analysisInput(Analysis *a, Vector2 mouse, bool click) {
         a->open=false;
         return;
     }
+    if(IsKeyPressed(KEY_E) || (click && CheckCollisionPointRec(mouse,energyButton)))
+        a->energyView=!a->energyView;
     int i=a->index;
     Solver method=a->method;
     if(IsKeyPressed(KEY_LEFT)) i=(i+STEP_COUNT-1)%STEP_COUNT;
@@ -53,7 +56,7 @@ static void analysisInput(Analysis *a, Vector2 mouse, bool click) {
     if(click) {
         if(CheckCollisionPointRec(mouse,eulerTab)) method=EULER;
         if(CheckCollisionPointRec(mouse,rkTab)) method=RK4;
-        if(CheckCollisionPointRec(mouse,(Rectangle){75,156,565,211}))
+        if(!a->energyView && CheckCollisionPointRec(mouse,(Rectangle){75,156,565,211}))
             for(int k=0;k<STEP_COUNT;k++)
                 if(fabsf(mouse.x-plotX(k))<fabsf(mouse.x-plotX(i))) i=k;
     }
@@ -144,20 +147,91 @@ static void comparison(const Analysis *a) {
     label(mono,TextFormat("%d runs incl. gate search  /  reference excluded",RUNS),698,350,15,muted);
 }
 
-static void iterations(const Analysis *a,Vector2 mouse) {
+static void energyChart(const Flight *f,const EnergyProfile *e) {
+    DrawRectangleRounded((Rectangle){34,94,624,291},.06f,8,panelBg);
+    label(title,"Power draw",55,106,22,pale);
+    DrawCircle(332,120,4,mint);
+    label(mono,"Step boundary",344,111,16,mint);
+    DrawCircle(510,120,4,gold);
+    label(mono,"Midpoint",522,111,16,gold);
+    double peak=e->power[0];
+    for(int i=1;i<=f->count;i++) peak=fmax(peak,fmax(e->power[i],e->midPower[i]));
+    double top=ceil(peak/4)*4;
+    for(int i=0;i<=4;i++) {
+        int y=330-43*i;
+        DrawLine(109,y,623,y,grid);
+        label(mono,TextFormat("%.0f",i*top/4),71,y-8,15,muted);
+        int x=110+125*i;
+        DrawLine(x,157,x,330,grid);
+        center(mono,TextFormat("%.2f",f->duration*i/4),x,346,15,muted);
+    }
+    label(mono,"kW",48,150,14,muted);
+    label(mono,"t (s)",46,346,14,muted);
+    // Each power segment is quadratic because velocity is linear between samples.
+    Vector2 prev={110,330-172*e->power[0]/top};
+    for(int i=1;i<=f->count;i++){
+        double start=(i-1)*f->h, end=i==f->count?f->duration:i*f->h;
+        int n=f->count<=16?16:2;
+        for(int j=1;j<=n;j++){
+            double u=(double)j/n;
+            double p=(1-u)*(1-2*u)*e->power[i-1]+4*u*(1-u)*e->midPower[i]+u*(2*u-1)*e->power[i];
+            Vector2 next={110+500*(start+u*(end-start))/f->duration,330-172*p/top};
+            Color fill=Fade(mint,.12f);
+            Vector2 left={prev.x,330},right={next.x,330};
+            DrawTriangle(prev,left,right,fill);
+            DrawTriangle(prev,right,next,fill);
+            DrawLineEx(prev,next,2,mint);
+            prev=next;
+        }
+    }
+    for(int i=0;i<=f->count;i++){
+        double t=i==f->count?f->duration:i*f->h;
+        float radius=f->count>32?1.6f:4;
+        DrawCircleV((Vector2){110+500*t/f->duration,330-172*e->power[i]/top},radius,mint);
+        if(i>0) DrawCircleV((Vector2){110+250*(t+(i-1)*f->h)/f->duration,330-172*e->midPower[i]/top},radius,gold);
+    }
+}
+
+static void energyComparison(const Flight *f,const EnergyProfile *e) {
+    DrawRectangleRounded((Rectangle){674,94,572,291},.06f,8,panelBg);
+    label(title,"Energy to gate",698,106,22,pale);
+    const char *rows[]={"Used (kJ)","Remaining (kJ)","Mean power (kW)","Power samples"};
+    for(int i=0;i<4;i++){
+        int y=155+i*36;
+        DrawLine(697,y-9,1222,y-9,grid);
+        label(mono,rows[i],698,y,17,i?muted:pale);
+    }
+    Energy total=e->cumulative[f->count];
+    for(int m=0;m<2;m++){
+        int x=973+176*m;
+        double used=m?total.simpson:total.trap;
+        Color c=m?mint:gold;
+        center(title,m?"Simpson 1/3":"Trapezoid",x,106,20,c);
+        center(mono,TextFormat("%.6f",used),x,154,19,c);
+        center(mono,TextFormat("%.6f",CAPACITY_KJ-used),x,191,17,pale);
+        center(mono,TextFormat("%.5f",used/f->duration),x,227,17,pale);
+        center(mono,TextFormat("%d",2*f->count+1),x,263,17,pale);
+    }
+    DrawRectangleRounded((Rectangle){694,301,532,62},.15f,6,Fade(violet,.10f));
+    label(mono,"Absolute difference",709,322,17,pale);
+    label(mono,TextFormat("%.7f kJ",fabs(total.trap-total.simpson)),991,321,19,violet);
+}
+
+static void iterations(const Analysis *a,Vector2 mouse,const EnergyProfile *energy) {
     const Flight *f=&a->runs[a->method][a->index];
     DrawRectangleRounded((Rectangle){34,399,1212,273},.065f,8,panelBg);
-    label(title,"Iteration table",55,413,22,pale);
+    label(title,energy?"Energy log":"Iteration table",55,413,22,pale);
     chip(eulerTab,"Euler",a->method==EULER?gold:muted,mouse,a->method==EULER);
     chip(rkTab,"RK4",a->method==RK4?mint:muted,mouse,a->method==RK4);
-    label(mono,TextFormat("h = %.3g s    /    %d samples",f->h,f->count+1),465,420,16,muted);
+    label(mono,TextFormat("h = %.3g s    /    %d rows",f->h,f->count+1),465,420,16,muted);
     int pages=pageCount(a);
     chip(prevPage,"<",a->page?pale:muted,mouse,false);
     chip(nextPage,">",a->page+1<pages?pale:muted,mouse,false);
     center(mono,TextFormat("%d/%d",a->page+1,pages),1154,420,16,pale);
     const char *names[]={"n","t (s)","dt (s)","x (px)","y (px)","vx (px/s)","vy (px/s)"};
+    const char *energyNames[]={"n","t (s)","dt (s)","P mid (kW)","P (kW)","Trap. (kJ)","Simpson (kJ)"};
     const int columns[]={82,207,371,553,738,925,1130};
-    for(int i=0;i<7;i++) center(mono,names[i],columns[i],456,16,muted);
+    for(int i=0;i<7;i++) center(mono,energy?energyNames[i]:names[i],columns[i],456,16,muted);
     for(int r=0;r<PAGE_ROWS;r++) {
         int i=a->page*PAGE_ROWS+r;
         if(i>f->count) break;
@@ -165,12 +239,18 @@ static void iterations(const Analysis *a,Vector2 mouse) {
         bool last=i==f->count;
         double t=last?f->duration:i*f->h;
         double values[]={t,i?t-(i-1)*f->h:0,p.x,p.y,p.vx,p.vy};
+        if(energy) {
+            values[2]=energy->midPower[i];
+            values[3]=energy->power[i];
+            values[4]=energy->cumulative[i].trap;
+            values[5]=energy->cumulative[i].simpson;
+        }
         int y=484+r*30;
         Color c=last?(a->method==EULER?gold:mint):pale;
         if(last || r%2==0) DrawRectangle(47,y-4,1185,27,Fade(c,last?.09f:.035f));
         center(mono,TextFormat("%d",i),columns[0],y,17,c);
         for(int j=0;j<6;j++)
-            center(mono,TextFormat("%.5f",values[j]),columns[j+1],y,17,c);
+            center(mono,energy && i==0 && j==2?"-":TextFormat("%.5f",values[j]),columns[j+1],y,17,c);
     }
 }
 
@@ -178,11 +258,21 @@ static void drawAnalysis(const Analysis *a,const Game *g,Vector2 mouse) {
     label(title,"Numerical Analysis",36,12,30,pale);
     label(mono,TextFormat("LIFT  %d px/s    /    PLANET %s",g->boost,g->planet?"ON":"OFF"),38,54,16,muted);
     const Flight *f=&a->runs[a->method][a->index];
-    label(mono,g->planet?"REFERENCE   RK4   h = 0.0025 s":"REFERENCE   ANALYTICAL",543,20,16,muted);
-    label(mono,TextFormat("Gate Y   %.7f px",f->reference[f->referenceCount-1].y),543,49,18,pale);
     chip(closeButton,"A   Back",pale,mouse,false);
-    convergence(a);
-    comparison(a);
-    iterations(a,mouse);
+    chip(energyButton,a->energyView?"E   Solver":"E   Energy",gold,mouse,false);
+    if(a->energyView){
+        EnergyProfile energy=energyProfile(f);
+        label(mono,"MODULE 08   /   ENERGY",487,20,16,muted);
+        label(mono,TextFormat("%s   h = %.3g s   /   %d kJ",a->method==RK4?"RK4":"Euler",f->h,CAPACITY_KJ),487,49,18,pale);
+        energyChart(f,&energy);
+        energyComparison(f,&energy);
+        iterations(a,mouse,&energy);
+    } else {
+        label(mono,g->planet?"REFERENCE   RK4   h = 0.0025 s":"REFERENCE   ANALYTICAL",487,20,16,muted);
+        label(mono,TextFormat("Gate Y   %.7f px",f->reference[f->referenceCount-1].y),487,49,18,pale);
+        convergence(a);
+        comparison(a);
+        iterations(a,mouse,NULL);
+    }
     label(mono,"LEFT / RIGHT   Step size      TAB   Solver      UP / DOWN   Page      HOME / END   First / last",38,688,16,muted);
 }

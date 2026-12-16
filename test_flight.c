@@ -1,9 +1,46 @@
 #include "flight.h"
+#include "energy.h"
 #include <math.h>
 #include <stdio.h>
 #include <assert.h>
 
+static void testEnergy(void) {
+    Energy constant=integratePower(7,7,7,.3);
+    assert(fabs(constant.trap-2.1)<1e-12 && fabs(constant.simpson-2.1)<1e-12);
+    Energy cubic=integratePower(0,1,8,2); // t^3 on [0,2]
+    assert(cubic.trap==5 && cubic.simpson==4);
+    // v_x = 100 t through a shortened final interval: P(t) = 4 + 4 t^2.
+    Flight toy={.count=2,.h=1,.duration=1.5};
+    toy.samples[1].vx=100;
+    toy.samples[2].vx=150;
+    EnergyProfile e=energyProfile(&toy);
+    assert(fabs(e.cumulative[2].simpson-10.5)<1e-12);
+    assert(fabs(e.cumulative[2].trap-10.6875)<1e-12);
+    Energy partial=energyAt(&toy,&e,1.25);
+    assert(fabs(partial.simpson-(5+4*pow(1.25,3)/3))<1e-12);
+    assert(energyAt(&toy,&e,-1).trap==0 && energyAt(&toy,&e,2).simpson==10.5);
+
+    const double h[]={1,.5,.25,.125,.05};
+    for(int planet=0;planet<=1;planet++) for(int m=0;m<2;m++)
+    for(int lift=planet?130:100;lift<=180;lift+=5) for(int k=0;k<5;k++){
+        Flight f=simulate(m,h[k],lift,planet);
+        EnergyProfile p=energyProfile(&f);
+        Energy total=p.cumulative[f.count];
+        assert(total.trap<CAPACITY_KJ && total.simpson<CAPACITY_KJ);
+        for(int i=1;i<=f.count;i++) {
+            double t=i==f.count?f.duration:i*f.h;
+            Energy at=energyAt(&f,&p,t);
+            assert(at.trap>p.cumulative[i-1].trap && at.simpson>p.cumulative[i-1].simpson);
+            assert(fabs(at.trap-p.cumulative[i].trap)<1e-9);
+            assert(fabs(at.simpson-p.cumulative[i].simpson)<1e-9);
+        }
+        if(lift==160 && planet && m==RK4)
+            printf("h=%.3f trap=%.8f simpson=%.8f kJ\n",f.h,total.trap,total.simpson);
+    }
+}
+
 int main(void) {
+    testEnergy();
     assert(START_X+VX*DURATION==GATE_X);
     assert(fabs(referenceY(160,4)-340.5634414177)<1e-8);
     for (int sign=-1;sign<=1;sign+=2) {
