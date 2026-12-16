@@ -1,0 +1,392 @@
+#include "art.h"
+#include "flight.h"
+#include "rlgl.h"
+#include <string.h>
+
+typedef enum { PLAN, FLY, ENTER, TUNNEL, ARRIVE, CRASH, LOST, REPORT } Phase;
+typedef struct {
+    Phase phase;
+    float time;
+    Solver method;
+    int stepIndex, boost;
+    Flight flight;
+} Game;
+static const double steps[]={1,.5,.25,.125,.05};
+static const Color gold={255,208,126,255}, mint={90,237,209,255},
+    muted={161,177,207,255}, ink={11,17,35,255}, hot={255,123,89,255},
+    pale={235,241,255,255}, violet={186,160,255,255};
+static Font title, mono;
+static RenderTexture2D train;
+static Texture2D sky;
+
+static Font font(const char *path,int size) {
+    if (!FileExists(path)) return GetFontDefault();
+    Font f=LoadFontEx(path,size,NULL,91);
+    SetTextureFilter(f.texture,TEXTURE_FILTER_BILINEAR);
+    return f;
+}
+
+static void label(Font f,const char *s,int x,int y,int size,Color color) {
+    DrawTextEx(f,s,(Vector2){x,y},size,1,color);
+}
+static void center(Font f,const char *s,int x,int y,int size,Color color) {
+    label(f,s,x-MeasureTextEx(f,s,size,1).x/2,y,size,color);
+}
+static void star(float x,float y,float r,Color color) {
+    DrawLineEx((Vector2){x-r,y},(Vector2){x+r,y},1.4f,color);
+    DrawLineEx((Vector2){x,y-r*1.5f},(Vector2){x,y+r*1.5f},1.4f,color);
+    DrawCircleV((Vector2){x,y},r*.35f,color);
+}
+
+static void prepareArt(void) {
+#ifdef _WIN32
+    title=font("C:/Windows/Fonts/segoeuib.ttf",48);
+    mono=font("C:/Windows/Fonts/consola.ttf",32);
+#else
+    title=font("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",40);
+    mono=font("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",32);
+#endif
+    // Store the v3 train at full resolution for the breakup animation.
+    train=LoadRenderTexture(744,168);
+    BeginTextureMode(train);
+    ClearBackground(BLANK);
+    DrawTrain(477,108,1,1,0);
+    EndTextureMode();
+    SetTextureFilter(train.texture,TEXTURE_FILTER_BILINEAR);
+    SetRandomSeed(49);
+    Image img=GenImageGradientLinear(SCR_W,SCR_H,0,(Color){6,10,27,255},(Color){31,27,70,255});
+    sky=LoadTextureFromImage(img);
+    UnloadImage(img);
+}
+
+static void space(float t) {
+    DrawTexture(sky,0,0,WHITE);
+    DrawCircleGradient(915,369,530,(Color){85,49,157,87},BLANK);
+    DrawCircleGradient(214,162,330,(Color){49,99,165,66},BLANK);
+    // A deterministic field keeps the star positions independent of the FPS.
+    for(int i=1;i<=540;i++){
+        float x=fmodf(i*7919%1297+1300-fmodf(t*(2+i%8),1300),1300);
+        float y=(i*i*13+i*71)%720;
+        float a=.48f+.29f*sinf(t*1.8f+i)+.2f*(i%2);
+        if(i%33==0) star(x,y,3,Fade(pale,a));
+        else DrawCircleV((Vector2){x,y},i%6==0?1.5f:.85f,Fade(pale,a));
+    }
+    DrawCircleGradient(201,206,117,(Color){98,128,244,80},BLANK);
+    DrawPlanet(201,206,49,(Color){57,77,146,255});
+    DrawCircleGradient(222,220,63,(Color){9,14,48,240},BLANK);
+    DrawCircle(296,156,8,(Color){150,163,220,255});
+    DrawCircleGradient(636,720,296,(Color){75,70,157,175},BLANK);
+    DrawCircle(636,820,318,(Color){17,19,54,255});
+    DrawCircleLines(636,820,319,(Color){123,127,223,160});
+}
+
+static void portal(int x,float t) {
+    DrawCircleGradient(x,GATE_Y,230,(Color){154,78,244,125},BLANK);
+    rlPushMatrix();
+    rlTranslatef(x,GATE_Y,0);
+    rlScalef(.52f,1,1);
+    DrawWarpPortal(0,0,OUTER,64*t,.94f);
+    DrawCircle(0,0,INNER,(Color){14,8,47,201});
+    DrawRing((Vector2){0},INNER-2,INNER,0,360,120,pale);
+    DrawRing((Vector2){0},OUTER-2,OUTER,0,360,120,violet);
+    for (int i=0;i<9;i++){
+        float angle=t*50+i*40;
+        DrawRing((Vector2){0},OUTER+6,OUTER+10,angle,angle+24,16,violet);
+        DrawRing((Vector2){0},INNER+7,INNER+11,-angle,-angle+14,12,gold);
+    }
+    rlPopMatrix();
+    star(x,GATE_Y,8,WHITE);
+}
+
+static void path(const Game *g) {
+    const Flight *f=&g->flight;
+    Color c=f->outcome==CLEAR?mint:hot;
+    for(int i=0;i<=80;i++) {
+        double t=i*.05;
+        DrawCircle(START_X+VX*t,referenceY(g->boost,t),1.8f,gold);
+    }
+    for(int i=0;i<f->count;i++) {
+        Vector2 a={START_X+i*VX*f->h,f->samples[i].y};
+        Vector2 b={START_X+(i+1)*VX*f->h,f->samples[i+1].y};
+        DrawLineEx(a,b,2.3f,c);
+        if(f->count<=32) {
+            DrawCircleV(a,4,c);
+            DrawCircleV(a,2,ink);
+        }
+    }
+    int y=GATE_Y+round(f->offset);
+    DrawCircle(GATE_X,y,6,c);
+    DrawCircleLines(GATE_X,y,11,c);
+    DrawLine(GATE_X+14,y,1140,y,c);
+    label(mono,TextFormat("%+.1f px",f->offset),1148,y-10,17,c);
+    center(mono,"GATE  01",GATE_X,129,17,violet);
+}
+
+static void locomotive(float x,float y,float stretch,float scale,float shear) {
+    float sx=.4f*stretch,sy=.4f*scale;
+    float tail=x-740*sx;
+    for(int i=0;i<5;i++){
+        float dy=(i-2)*5*scale;
+        DrawLineEx((Vector2){tail-65+i*6,y+dy},(Vector2){tail+12,y+dy},2,Fade(mint,.6f));
+    }
+    DrawTrain(x-265*sx,y+23.5f*sy,sx,sy,shear);
+}
+
+static void explosion(float t,float y) {
+    // Fragments retain the local train texture until they separate.
+    for(int i=0;i<12;i++) {
+        int col=i%6,row=i/6;
+        float vx=35-26*col+45*sinf(i*31);
+        float vy=(row?1:-1)*(30+8*col)+35*cosf(i*49);
+        Rectangle dest={GATE_X-297.6f+(col+.5f)*49.6f+vx*t,
+                        y+(row-.5f)*33.6f+vy*t+30*t*t,49.6f,33.6f};
+        DrawTexturePro(train.texture,(Rectangle){124*col,84*(1-row),124,-84},
+                       dest,(Vector2){24.8f,16.8f},t*170*sinf(i*35+1),Fade(WHITE,fmaxf(0,1-t*.42f)));
+    }
+    float offset=y-GATE_Y;
+    float contact=GATE_Y+copysignf(fminf(OUTER,fmaxf(INNER,fabsf(offset))),offset);
+    BeginBlendMode(BLEND_ADDITIVE);
+    for(int b=0;b<4;b++){
+        float age=t-b*.13f;
+        if(age<0 || age>1.5f) continue;
+        float x=GATE_X-b*75,cy=b==0?contact:y+14*sinf(b*7);
+        float a=1-age/1.5f;
+        float r=15+97*(1-expf(-7*age));
+        DrawCircleGradient(x,cy,r*1.5f,Fade((Color){255,70,17,255},a),BLANK);
+        DrawRing((Vector2){x,cy},r+age*70,r+age*70+4*a,0,360,72,Fade(gold,a*a));
+        for(int i=0;i<64;i++) {
+            float dir=i*2.4f+b,dx=cosf(dir),dy=sinf(dir);
+            float d=(55+(i*43)%260)*age;
+            Vector2 p={x+dx*d,cy+dy*d+40*age*age};
+            if(i%3) DrawLineEx(p,(Vector2){p.x-12*dx,p.y-12*dy},2,Fade(gold,a*a));
+            else DrawCircleGradient(p.x,p.y,4+29*a,Fade(i%2?ORANGE:RED,a),BLANK);
+        }
+        DrawCircleGradient(x,cy,r*.75f,Fade(WHITE,a*a),BLANK);
+    }
+    EndBlendMode();
+}
+
+static void transition(Game *g,Phase next) {
+    g->phase=next;
+    g->time=0;
+}
+
+static void update(Game *g,float dt){
+    g->time+=dt;
+    switch(g->phase){
+        case FLY:
+            if(g->time>=DURATION)
+                transition(g,g->flight.outcome==CLEAR?ENTER:g->flight.outcome==IMPACT?CRASH:LOST);
+            break;
+        case ENTER: if(g->time>=.85f) transition(g,TUNNEL); break;
+        case TUNNEL: if(g->time>=1.55f) transition(g,ARRIVE); break;
+        case ARRIVE: if(g->time>=1.3f) transition(g,REPORT); break;
+        case LOST: if(g->time>=2) transition(g,REPORT); break;
+        case CRASH: if(g->time>=2.4f) transition(g,REPORT); break;
+        default: break;
+    }
+}
+
+static void scene(const Game *g,float clock) {
+    float t=g->time,y=GATE_Y+g->flight.offset;
+    if(g->phase==TUNNEL) {
+        ClearBackground((Color){22,7,52,255});
+        DrawWarpTunnel(t,0);
+        DrawRectangle(0,0,SCR_W,SCR_H,Fade(WHITE,fmaxf(0,1-4*t)));
+        return;
+    }
+    float shake=g->phase==CRASH?10*expf(-3*t):0;
+    Camera2D camera={.offset={shake*sinf(93*t),shake*cosf(117*t)},.zoom=1};
+    BeginMode2D(camera);
+    space(clock);
+    if(g->phase==ARRIVE) {
+        portal(185,clock);
+        float u=t/1.3f;
+        BeginScissorMode(185,0,SCR_W-185,SCR_H);
+        locomotive(185+660*u,GATE_Y,1+.6f*(1-u),.3f+.7f*u,0);
+        EndScissorMode();
+    } else {
+        portal(GATE_X,clock);
+        switch(g->phase){
+            case PLAN: case FLY: {
+                path(g);
+                float s=g->phase==PLAN?0:t;
+                locomotive(START_X+VX*s,heightAt(&g->flight,s),1,1,0);
+                break;
+            }
+            case ENTER: {
+                float u=t/.85f;
+                BeginScissorMode(0,0,GATE_X,SCR_H);
+                locomotive(GATE_X+800*u*u,y+(GATE_Y-y)*u,1+1.5f*u,1-.93f*u,.38f*u);
+                EndScissorMode();
+                DrawCircleGradient(GATE_X,GATE_Y,20+180*u,Fade(WHITE,u),BLANK);
+                break;
+            }
+            case CRASH: explosion(t,y); break;
+            case LOST: locomotive(GATE_X+t*300,y,1,1,0); break;
+            default: break;
+        }
+    }
+    EndMode2D();
+}
+
+static Rectangle button(int i){
+    return (Rectangle){36+i*305,607,289,73};
+}
+static void input(Game *g,Vector2 mouse,bool click) {
+    if(IsKeyPressed(KEY_R)) transition(g,PLAN);
+    if(g->phase!=PLAN && g->phase!=REPORT) return;
+    bool hit[4]={0};
+    for(int i=0;i<4;i++) hit[i]=click && CheckCollisionPointRec(mouse,button(i));
+    if(g->phase==REPORT){
+        if(hit[3] || IsKeyPressed(KEY_SPACE)) transition(g,PLAN);
+        return;
+    }
+    if(IsKeyPressed(KEY_TAB) || hit[0]) g->method=g->method==RK4?EULER:RK4;
+    int change=IsKeyPressed(KEY_RIGHT)-IsKeyPressed(KEY_LEFT);
+    if(hit[1]) change=mouse.x<button(1).x+222?-1:1;
+    g->stepIndex=(g->stepIndex+change+5)%5;
+    int delta=IsKeyPressed(KEY_UP)-IsKeyPressed(KEY_DOWN);
+    if(hit[2]) delta=mouse.x<button(2).x+222?-1:1;
+    g->boost+=5*delta;
+    if(g->boost<100) g->boost=100;
+    if(g->boost>180) g->boost=180;
+    g->flight=simulate(g->method,steps[g->stepIndex],g->boost);
+    if(IsKeyPressed(KEY_SPACE) || hit[3]) transition(g,FLY);
+}
+
+static void hud(const Game *g,Vector2 mouse) {
+    const char *names[]={"PLANNING","IN FLIGHT","GATE ENTRY","WARP TUNNEL","ARRIVAL","COLLISION","OFF COURSE","FLIGHT REPORT"};
+    const char *outcomes[]={"Warp successful","Portal collision","Missed portal"};
+    const char *forecast[]={"CLEAR","COLLISION","MISS"};
+    const Flight *f=&g->flight;
+    Color c=f->outcome==CLEAR?mint:hot;
+    bool plan=g->phase==PLAN,report=g->phase==REPORT;
+    DrawRectangle(0,0,1280,83,Fade(ink,.94f));
+    DrawLine(0,82,1280,82,Fade(violet,.35f));
+    for(int i=0;i<3;i++) DrawLineEx((Vector2){34+i*4,32+i*7},(Vector2){57,38+i*6},3,gold);
+    star(63,41,12,gold);
+    label(title,"ASTRAL EXPRESS",91,15,28,pale);
+    label(mono,"W A R P   N A V I G A T O R",93,50,13,gold);
+    label(mono,"01   /   ORBITAL GATE",515,30,19,muted);
+    DrawCircle(1043,41,4,plan?gold:c);
+    label(mono,names[g->phase],1061,31,18,plan?gold:c);
+    if(report){
+        DrawRectangle(0,83,1280,455,Fade(ink,.66f));
+        center(mono,"F L I G H T   R E P O R T",640,194,18,c);
+        center(title,outcomes[f->outcome],640,229,54,pale);
+        center(mono,TextFormat("Gate offset  %+.2f px     /     Safe range  abs(dy) < 70 px",f->offset),640,313,20,c);
+        const char *hint=f->outcome==CLEAR?"Try a different step size and compare the error.":
+            f->offset<0?"Too high. Reduce lift or try a smaller step.":"Too low. Increase lift and check the trajectory.";
+        center(mono,hint,640,373,18,pale);
+    }
+    if(plan || g->phase==FLY){
+        DrawLineEx((Vector2){38,113},(Vector2){66,113},3,c);
+        label(mono,"Numerical",76,104,16,pale);
+        for(int i=0;i<5;i++) DrawCircle(201+6*i,113,2,gold);
+        label(mono,"Analytical",236,104,16,pale);
+    }
+    DrawRectangle(0,538,1280,182,ink);
+    DrawLine(0,538,1280,538,Fade(violet,.5f));
+    label(mono,"FORECAST",38,561,17,muted);
+    label(mono,forecast[f->outcome],143,560,19,c);
+    label(mono,"GATE OFFSET",342,561,17,muted);
+    label(mono,TextFormat("%+.2f px",f->offset),476,560,19,pale);
+    label(mono,"ABS. ERROR",647,561,17,muted);
+    label(mono,f->error<.0001?"<0.0001 px":TextFormat("%.4f px",f->error),769,560,19,pale);
+    label(mono,"FLIGHT TIME",952,561,17,muted);
+    float elapsed=plan?0:g->phase==FLY?g->time:DURATION;
+    label(mono,TextFormat("%.2f / 4 s",elapsed),1081,560,19,pale);
+    const char *captions[]={"TAB    /    SOLVER","LEFT - RIGHT    /    STEP","DOWN - UP    /    LIFT","SPACE"};
+    const char *values[]={g->method==RK4?"Runge-Kutta 4":"Euler",TextFormat("%.3g s",f->h),
+                         TextFormat("%d px/s",g->boost),report?"Plan again":plan?"Launch":"In progress"};
+    for(int i=0;i<4;i++){
+        Rectangle r=button(i);
+        bool active=i==3 && (report || plan);
+        bool hover=(plan || (report && active)) && CheckCollisionPointRec(mouse,r);
+        Color bg=active?(hover?pale:gold):(hover?(Color){45,61,101,255}:(Color){26,36,63,255});
+        DrawRectangleRounded(r,.17f,8,bg);
+        label(mono,captions[i],r.x+17,r.y+10,14,active?ink:muted);
+        label(title,values[i],r.x+17,r.y+29,25,active?ink:pale);
+        if(plan && (i==1 || i==2)) {
+            center(mono,i==1?"<":"-",r.x+195,r.y+32,23,gold);
+            center(mono,i==1?">":"+",r.x+250,r.y+32,23,gold);
+        }
+        if(active) label(mono,">>",r.x+222,r.y+30,25,ink);
+    }
+    label(mono,"R   Return to planning        ESC   Quit",38,691,14,muted);
+    label(mono,TextFormat("%d solver steps",f->count),1100,691,14,muted);
+}
+
+int main(int argc,char **argv) {
+    bool check=argc>1 && strcmp(argv[1],"--check")==0;
+    SetConfigFlags(FLAG_MSAA_4X_HINT | (check?FLAG_WINDOW_HIDDEN:FLAG_WINDOW_RESIZABLE));
+    InitWindow(SCR_W,SCR_H,"Astral Express | Warp Navigator");
+    if(!IsWindowReady()) return 1;
+    if(!check) {
+        SetWindowMinSize(800,450);
+        SetTargetFPS(60);
+    }
+    prepareArt();
+    RenderTexture2D screen=LoadRenderTexture(SCR_W,SCR_H);
+    SetTextureFilter(screen.texture,TEXTURE_FILTER_BILINEAR);
+    Game game={.method=EULER,.boost=160};
+    game.flight=simulate(game.method,1,160);
+    float clock=0;
+    int frame=0, screenshots=0;
+    bool failed=false;
+    while(!WindowShouldClose()) {
+        float scale=fminf(GetScreenWidth()/1280.f,GetScreenHeight()/720.f);
+        if(scale<=0) { WaitTime(.05); continue; }
+        Rectangle dest={(GetScreenWidth()-1280*scale)/2,(GetScreenHeight()-720*scale)/2,1280*scale,720*scale};
+        Vector2 mouse={(GetMouseX()-dest.x)/scale,(GetMouseY()-dest.y)/scale};
+        float dt=check?1.f/30:fminf(GetFrameTime(),.08f);
+        clock+=dt;
+        if(check){
+            if(frame==0) {
+                input(&game,(Vector2){593,645},true);
+                if(game.flight.outcome!=CLEAR || game.stepIndex!=1) failed=true;
+                input(&game,(Vector2){536,645},true);
+                input(&game,(Vector2){841,645},true);
+                if(game.boost!=155) failed=true;
+                input(&game,(Vector2){896,645},true);
+            }
+            if(frame==1 || frame==201)
+                input(&game,(Vector2){1100,635},true);
+            if(frame==202) {
+                input(&game,(Vector2){100,635},true);
+                input(&game,(Vector2){1100,635},true);
+            }
+        } else input(&game,mouse,IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
+        update(&game,dt);
+        BeginTextureMode(screen);
+        ClearBackground(ink);
+        scene(&game,clock);
+        hud(&game,mouse);
+        EndTextureMode();
+        BeginDrawing();
+        ClearBackground(BLACK);
+        DrawTexturePro(screen.texture,(Rectangle){0,0,SCR_W,-SCR_H},dest,(Vector2){0},0,WHITE);
+        EndDrawing();
+        if(check){
+            if ((frame==134 && game.phase!=CRASH) ||
+                (frame==200 && (game.phase!=REPORT || game.flight.outcome!=IMPACT)) ||
+                (frame==360 && game.phase!=TUNNEL) ||
+                (frame==449 && (game.phase!=REPORT || game.flight.outcome!=CLEAR))) failed=true;
+            if(frame==0 || frame==134 || frame==200 || frame==360 || frame==449){
+                Image img=LoadImageFromTexture(screen.texture);
+                ImageFlipVertical(&img);
+                screenshots+=ExportImage(img,TextFormat("check-%d.png",frame));
+                UnloadImage(img);
+            }
+            if(++frame==450) break;
+        }
+    }
+    UnloadRenderTexture(screen);
+    UnloadRenderTexture(train);
+    UnloadTexture(sky);
+    if(title.texture.id!=GetFontDefault().texture.id) UnloadFont(title);
+    if(mono.texture.id!=GetFontDefault().texture.id) UnloadFont(mono);
+    CloseWindow();
+    return check && (failed || screenshots!=5);
+}

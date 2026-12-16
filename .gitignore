@@ -1,0 +1,6 @@
+*.exe
+*.o
+/navigator
+/test_flight
+/check-*.png
+/.vscode/
