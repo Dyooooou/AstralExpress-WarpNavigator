@@ -15,6 +15,7 @@ make
 
 | Kontrol | Fungsi |
 |---|---|
+| G | Aktifkan atau matikan tarikan planet saat merencanakan perjalanan |
 | Tab | Tukar Euler eksplisit dan Runge–Kutta orde 4 |
 | Kiri / Kanan | Geser pilihan langkah waktu h antara 1, 0,5, 0,25, 0,125 dan 0,05 detik |
 | Bawah / Atas | Kurangi atau tambah kecepatan awal ke atas (Lift) sebesar 5 px/s |
@@ -22,31 +23,36 @@ make
 | R | Kembali ke perencanaan dengan parameter saat ini |
 | Esc | Keluar |
 
-Panel bawah juga bisa diklik. Garis penuh mengikuti hasil numerik. Titik emas menunjukkan solusi analitik. Warna jingga menandakan jalur berisiko, hijau menandakan jalur aman.
+Panel bawah juga bisa diklik. Garis penuh mengikuti hasil numerik. Titik emas menunjukkan lintasan acuan. Saat planet aktif, titik abu-abu menunjukkan lintasan analitik tanpa planet. Warna jingga menandakan jalur berisiko, hijau menandakan jalur aman.
 
-## Demo dua percobaan
+## Demo gravitasi planet
 
 1. Tekan Spasi dengan konfigurasi awal Euler, h = 1 s, Lift = 160 px/s. Kereta menabrak cincin atas.
 2. Tekan R lalu Tab dan Spasi. RK4 membawa kereta melewati portal dengan langkah dan kecepatan awal yang sama.
-3. Untuk percobaan lanjutan, coba Euler dengan h = 0,5 s. Uji juga RK4 dengan Lift = 120 px/s agar terlihat bahwa akurasi tinggi tetap memerlukan arah peluncuran yang sesuai.
+3. Pilih RK4 dengan h = 0,05 s dan Lift = 150 px/s. Tekan G untuk membandingkan lintasan. Tanpa planet, kereta lolos. Saat planet aktif, kereta tertarik ke bawah dan menabrak cincin bawah.
+4. Saat planet aktif, naikkan Lift menjadi 160 px/s untuk kembali masuk portal. Rentang Lift saat planet aktif adalah 130–180 px/s agar jalur tetap terlihat. Tanpa planet, rentangnya 100–180 px/s. Mengaktifkan planet menaikkan nilai di bawah 130 ke batas tersebut.
+
+![Kereta melintas di atas planet](docs/gravity.png)
 
 ![Tabrakan dan pecahan kereta](docs/collision.png)
 
 ## Model numerik
 
-Sumbu y positif ke bawah. Titik depan kereta berangkat dari (320, 425) px. Kecepatan horizontal tetap 180 px/s sehingga bidang portal x = 1040 px tercapai tepat pada t = 4 s. Gerak vertikal memakai gravitasi seragam dan hambatan linear. Planet hanya bagian dari latar.
+Sumbu y positif ke bawah. Titik depan kereta berangkat dari (320, 425) px dengan kecepatan awal (180, -Lift) px/s. Planet jingga di (680, 435) menarik kereta pada kedua sumbu. Planet biru hanya hiasan. Model memakai satuan permainan dengan gravitasi latar dan hambatan vertikal yang sama seperti versi awal.
 
 ```text
-x(t) = 320 + 180 t
-y' = v
-v' = 60 - 0.15 v
-v(0) = -Lift
-y_exact(t) = 425 + 400 t - (Lift + 400) (1 - exp(-0.15 t)) / 0.15
+dx = 680 - x
+dy = 435 - y
+k = mu / (dx^2 + dy^2 + 35^2)^(3/2)
+x' = vx                 vx' = k dx
+y' = vy                 vy' = 60 - 0.15 vy + k dy
 ```
 
-`flight.c` mengintegrasikan pasangan (y, v) dengan langkah tetap. Semua pilihan h membagi waktu tempuh secara bulat. Animasi menggunakan interpolasi linear antarhasil langkah sehingga FPS tidak menentukan hasil akhir.
+Parameter mu bernilai 900000 px³/s² saat planet aktif dan nol saat nonaktif. Pelunakan sejauh 35 px membatasi percepatan di dekat pusat planet. Hanya portal yang memiliki deteksi tabrakan.
 
-- **Abs. error** mengukur nilai absolut selisih y numerik dan y analitik pada t = 4 s.
+Euler eksplisit dan RK4 mengintegrasikan keempat komponen di `flight.c`. Saat sebuah langkah melewati x = 1040 px, metode bagi dua mencari durasi langkah terakhir agar kereta tiba di bidang portal. Animasi memakai interpolasi linear antarhasil langkah sehingga FPS tidak menentukan hasil akhir.
+
+- **Abs. error** mengukur selisih mutlak posisi y di bidang portal terhadap acuan. Saat planet aktif, acuannya RK4 dengan h = 0,0025 s. Setiap lintasan dinilai saat masing-masing mencapai portal. Tanpa planet, waktu tiba tepat 4 s dan solusi analitiknya adalah `y(t) = 425 + 400 t - (Lift + 400) (1 - exp(-0.15 t)) / 0.15`.
 - **Gate offset** mengukur y numerik dikurangi pusat portal (340 px). Nilai negatif berarti terlalu tinggi.
 - **Tabrakan** menggunakan setengah tinggi kereta 33 px pada bidang portal. Radius dalam 103 px dan luar 144 px. Offset absolut di bawah 70 px berarti lolos, 70 sampai 177 px berarti menyentuh cincin dan meledak, di atas 177 px berarti meleset. Model ini mengecek satu penampang saat ujung kereta tiba.
 
@@ -57,9 +63,18 @@ make test
 .\navigator.exe --check
 ```
 
-Tes pertama berjalan tanpa grafis dan memeriksa batas tabrakan, langkah Euler, hasil simulasi, interpolasi dan konvergensi. Tes kedua memerlukan konteks grafis Raylib. Tes menjalankan dua peluncuran dengan jendela tersembunyi, memeriksa kontrol serta fase animasi, dan menghasilkan lima berkas `check-*.png`. Kode keluar 0 menandakan lulus.
+Tes pertama berjalan tanpa grafis dan memeriksa batas tabrakan, langkah Euler, hasil simulasi, interpolasi dan konvergensi. Tes kedua memerlukan konteks grafis Raylib. Tes menjalankan dua peluncuran dengan jendela tersembunyi, memeriksa kontrol serta fase animasi, dan menghasilkan enam berkas `check-*.png`. Kode keluar 0 menandakan lulus.
 
-Hasil uji pada Lift = 160 px/s dengan y analitik sekitar 340,563441 px.
+Hasil uji saat planet aktif pada Lift = 160 px/s dengan y acuan sekitar 399,145669 px.
+
+| Metode | h (s) | Waktu tiba (s) | y akhir (px) | Galat absolut (px) | Hasil |
+|---|---:|---:|---:|---:|---|
+| Euler | 1 | 3,792480 | 257,129565 | 142,016104 | Tabrakan |
+| Euler | 0,5 | 3,767590 | 322,767138 | 76,378531 | Lolos |
+| RK4 | 1 | 3,778202 | 398,777367 | 0,368301 | Lolos |
+| RK4 | 0,05 | 3,780475 | 399,145672 | 0,000003 | Lolos |
+
+Hasil uji tanpa planet pada Lift = 160 px/s dengan y analitik sekitar 340,563441 px.
 
 | Metode | h (s) | y akhir (px) | Galat absolut (px) | Hasil |
 |---|---:|---:|---:|---|

@@ -3,25 +3,47 @@
 #include <assert.h>
 
 // Pixel, detik. Arah positif sumbu y ke bawah.
-static const double gravity=60, drag=0.15;
+static const double gravity=60, drag=0.15, mu=900000, softening=35;
 
-static State slope(State s) {
-    return (State){s.v, gravity - drag*s.v};
+static State slope(State s, bool planet) {
+    double dx=PLANET_X-s.x, dy=PLANET_Y-s.y;
+    double r2=dx*dx+dy*dy+softening*softening;
+    double factor=planet ? mu/(r2*sqrt(r2)) : 0;
+    return (State){s.vx,s.vy,dx*factor,gravity-drag*s.vy+dy*factor};
 }
 
 static State advance(State s, State k, double h) {
-    return (State){s.y + h*k.y, s.v + h*k.v};
+    return (State){s.x+h*k.x, s.y+h*k.y, s.vx+h*k.vx, s.vy+h*k.vy};
 }
 
-static State step(State s, Solver method, double h) {
-    State k1 = slope(s);
-    if (method == EULER) return advance(s,k1,h);
-    State k2 = slope(advance(s,k1,h/2));
-    State k3 = slope(advance(s,k2,h/2));
-    State k4 = slope(advance(s,k3,h));
-    State sum = {k1.y + 2*k2.y + 2*k3.y + k4.y,
-                 k1.v + 2*k2.v + 2*k3.v + k4.v};
+static State step(State s, Solver method, double h, bool planet) {
+    State k1=slope(s,planet);
+    if (method==EULER) return advance(s,k1,h);
+    State k2=slope(advance(s,k1,h/2),planet);
+    State k3=slope(advance(s,k2,h/2),planet);
+    State k4=slope(advance(s,k3,h),planet);
+    State sum={k1.x+2*k2.x+2*k3.x+k4.x, k1.y+2*k2.y+2*k3.y+k4.y,
+               k1.vx+2*k2.vx+2*k3.vx+k4.vx, k1.vy+2*k2.vy+2*k3.vy+k4.vy};
     return advance(s,sum,h/6);
+}
+
+// Potong langkah terakhir tepat di bidang portal. Pada rentang kontrol
+// misi ini vx selalu positif, jadi hanya ada satu waktu perpotongan.
+static State gateStep(State s, Solver method, double *dt, bool planet) {
+    State next=step(s,method,*dt,planet);
+    if (next.x<GATE_X-1e-9) return next;
+    if (next.x>GATE_X+1e-9) {
+        double lo=0,hi=*dt;
+        for (int i=0;i<40;i++) {
+            double mid=(lo+hi)/2;
+            if (step(s,method,mid,planet).x<GATE_X) lo=mid;
+            else hi=mid;
+        }
+        *dt=(lo+hi)/2;
+        next=step(s,method,*dt,planet);
+    }
+    next.x=GATE_X;
+    return next;
 }
 
 double referenceY(double boost, double t) {
@@ -29,34 +51,65 @@ double referenceY(double boost, double t) {
     return START_Y + terminal*t + (boost+terminal)*expm1(-drag*t)/drag;
 }
 
+// Acuan gravitasi memakai RK4 dengan h=0,0025 s. Simpan satu titik
+// per 0,05 s untuk tampilan, serta titik perpotongan terakhir.
+static double referencePath(Flight *f, double boost, bool planet) {
+    State s=f->samples[0];
+    for(int i=0;i<REF_POINTS;i++){
+        if(!planet) {
+            double t=i*.05;
+            s.x=START_X+VX*t;
+            s.y=referenceY(boost,t);
+        } else if(i>0) {
+            for(int j=0;j<20 && s.x<GATE_X;j++){
+                double dt=.0025;
+                s=gateStep(s,RK4,&dt,true);
+            }
+        }
+        f->reference[i].x=s.x;
+        f->reference[i].y=s.y;
+        f->referenceCount=i+1;
+        if(s.x>=GATE_X) return s.y;
+    }
+    assert(0 && "Reference did not reach gate");
+    return s.y;
+}
+
 Outcome classify(double y) {
     double d = fabs(y-GATE_Y);
     if (d+HALF_HEIGHT < INNER) return CLEAR;
     if (d-HALF_HEIGHT > OUTER) return MISS;
-    return IMPACT; // Menyentuh batas cincin juga dihitung tabrakan.
+    return IMPACT;
 }
 
-Flight simulate(Solver method, double h, double boost) {
-    // Semua opsi h membagi waktu tempuh secara bulat.
-    assert(h>0);
-    int n = (int)lround(DURATION/h);
-    assert(n>0 && n<=MAX_STEPS && fabs(n*h-DURATION)<1e-9);
-    Flight f = {.h=h, .count=n};
-    f.samples[0] = (State){START_Y,-boost};
-    for (int i=0; i<n; i++) f.samples[i+1]=step(f.samples[i],method,h);
-    double y=f.samples[n].y;
-    f.error=fabs(y-referenceY(boost,DURATION));
+Flight simulate(Solver method, double h, double boost, bool planet) {
+    assert(h>=.05 && h<=1);
+    assert(boost>=(planet?130:100) && boost<=180);
+    Flight f={.h=h};
+    f.samples[0]=(State){START_X,START_Y,VX,-boost};
+    while(f.samples[f.count].x<GATE_X && f.count<MAX_STEPS) {
+        double dt=h;
+        f.samples[f.count+1]=gateStep(f.samples[f.count],method,&dt,planet);
+        f.duration=f.count*h+dt;
+        f.count++;
+    }
+    assert(f.samples[f.count].x==GATE_X);
+    double y=f.samples[f.count].y;
+    f.error=fabs(y-referencePath(&f,boost,planet));
     f.offset=y-GATE_Y;
     f.outcome=classify(y);
     return f;
 }
 
-// Interpolasi hanya untuk menggambar di antara dua langkah solver.
-double heightAt(const Flight *f, double t) {
-    if (t<=0) return START_Y;
-    if (t>=DURATION) return f->samples[f->count].y;
-    double u=t/f->h;
-    int i=(int)floor(u);
-    if (i>=f->count) return f->samples[f->count].y;
-    return f->samples[i].y + (u-i)*(f->samples[i+1].y-f->samples[i].y);
+// Interpolasi visual mengikuti panjang langkah terakhir yang dipotong.
+State stateAt(const Flight *f, double t) {
+    if(t<=0) return f->samples[0];
+    if(t>=f->duration) return f->samples[f->count];
+    int i=(int)floor(t/f->h);
+    if(i>=f->count) return f->samples[f->count];
+    double dt=i+1==f->count ? f->duration-i*f->h : f->h;
+    double u=(t-i*f->h)/dt;
+    State a=f->samples[i],b=f->samples[i+1];
+    return (State){a.x+u*(b.x-a.x),a.y+u*(b.y-a.y),
+                   a.vx+u*(b.vx-a.vx),a.vy+u*(b.vy-a.vy)};
 }

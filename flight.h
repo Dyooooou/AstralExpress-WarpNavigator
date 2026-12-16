@@ -1,20 +1,23 @@
 #ifndef FLIGHT_H
 #define FLIGHT_H
+#include <stdbool.h>
 
 enum { START_X=320, START_Y=425, GATE_X=1040, GATE_Y=340, VX=180,
-       INNER=103, OUTER=144, HALF_HEIGHT=33, DURATION=4, MAX_STEPS=80 };
+       INNER=103, OUTER=144, HALF_HEIGHT=33, DURATION=4, MAX_STEPS=100,
+       PLANET_X=680, PLANET_Y=435, PLANET_RADIUS=45, REF_POINTS=81 };
 typedef enum { EULER, RK4 } Solver;
 typedef enum { CLEAR, IMPACT, MISS } Outcome;
-typedef struct { double y, v; } State;
+typedef struct { double x, y, vx, vy; } State;
 typedef struct {
     State samples[MAX_STEPS+1];
-    int count;
-    double h, error, offset;
+    struct { double x, y; } reference[REF_POINTS];
+    int count, referenceCount;
+    double h, duration, error, offset;
     Outcome outcome;
 } Flight;
 
 double referenceY(double boost, double t);
 Outcome classify(double y);
-Flight simulate(Solver method, double h, double boost);
-double heightAt(const Flight *flight, double t);
+Flight simulate(Solver method, double h, double boost, bool planet);
+State stateAt(const Flight *flight, double t);
 #endif

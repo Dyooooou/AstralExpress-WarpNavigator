@@ -9,8 +9,10 @@ typedef struct {
     float time;
     Solver method;
     int stepIndex, boost;
+    bool planet;
     Flight flight;
 } Game;
+static const Rectangle gravityButton={807,21,190,40};
 static const double steps[]={1,.5,.25,.125,.05};
 static const Color gold={255,208,126,255}, mint={90,237,209,255},
     muted={161,177,207,255}, ink={11,17,35,255}, hot={255,123,89,255},
@@ -101,13 +103,14 @@ static void portal(int x,float t) {
 static void path(const Game *g) {
     const Flight *f=&g->flight;
     Color c=f->outcome==CLEAR?mint:hot;
-    for(int i=0;i<=80;i++) {
-        double t=i*.05;
-        DrawCircle(START_X+VX*t,referenceY(g->boost,t),1.8f,gold);
+    for(int i=0;i<REF_POINTS;i++) {
+        if(g->planet && i%2==0)
+            DrawCircle(START_X+VX*i*.05,referenceY(g->boost,i*.05),2,muted);
+        if(i<f->referenceCount) DrawCircle(f->reference[i].x,f->reference[i].y,1.8f,gold);
     }
     for(int i=0;i<f->count;i++) {
-        Vector2 a={START_X+i*VX*f->h,f->samples[i].y};
-        Vector2 b={START_X+(i+1)*VX*f->h,f->samples[i+1].y};
+        Vector2 a={f->samples[i].x,f->samples[i].y};
+        Vector2 b={f->samples[i+1].x,f->samples[i+1].y};
         DrawLineEx(a,b,2.3f,c);
         if(f->count<=32) {
             DrawCircleV(a,4,c);
@@ -175,7 +178,7 @@ static void update(Game *g,float dt){
     g->time+=dt;
     switch(g->phase){
         case FLY:
-            if(g->time>=DURATION)
+            if(g->time>=g->flight.duration)
                 transition(g,g->flight.outcome==CLEAR?ENTER:g->flight.outcome==IMPACT?CRASH:LOST);
             break;
         case ENTER: if(g->time>=.85f) transition(g,TUNNEL); break;
@@ -206,12 +209,23 @@ static void scene(const Game *g,float clock) {
         locomotive(185+660*u,GATE_Y,1+.6f*(1-u),.3f+.7f*u,0);
         EndScissorMode();
     } else {
+        if(g->planet){
+            DrawCircleGradient(PLANET_X,PLANET_Y,145,Fade(gold,.23f),BLANK);
+            for(int i=0;i<3;i++){
+                float u=fmodf(clock*.48f+i/3.f,1);
+                DrawCircleLines(PLANET_X,PLANET_Y,PLANET_RADIUS+115*(1-u),Fade(gold,.32f*u));
+            }
+            DrawPlanet(PLANET_X,PLANET_Y,PLANET_RADIUS,(Color){181,84,48,255});
+            DrawCircleGradient(PLANET_X+18,PLANET_Y+12,57,(Color){48,15,44,220},BLANK);
+            DrawCircleLines(PLANET_X,PLANET_Y,PLANET_RADIUS,gold);
+        }
         portal(GATE_X,clock);
         switch(g->phase){
             case PLAN: case FLY: {
                 path(g);
                 float s=g->phase==PLAN?0:t;
-                locomotive(START_X+VX*s,heightAt(&g->flight,s),1,1,0);
+                State p=stateAt(&g->flight,s);
+                locomotive(p.x,p.y,1,1,0);
                 break;
             }
             case ENTER: {
@@ -242,16 +256,21 @@ static void input(Game *g,Vector2 mouse,bool click) {
         if(hit[3] || IsKeyPressed(KEY_SPACE)) transition(g,PLAN);
         return;
     }
-    if(IsKeyPressed(KEY_TAB) || hit[0]) g->method=g->method==RK4?EULER:RK4;
+    bool toggle=IsKeyPressed(KEY_G) || (click && CheckCollisionPointRec(mouse,gravityButton));
+    if(toggle) g->planet=!g->planet;
+    bool swap=IsKeyPressed(KEY_TAB) || hit[0];
+    if(swap) g->method=g->method==RK4?EULER:RK4;
     int change=IsKeyPressed(KEY_RIGHT)-IsKeyPressed(KEY_LEFT);
     if(hit[1]) change=mouse.x<button(1).x+222?-1:1;
     g->stepIndex=(g->stepIndex+change+5)%5;
     int delta=IsKeyPressed(KEY_UP)-IsKeyPressed(KEY_DOWN);
     if(hit[2]) delta=mouse.x<button(2).x+222?-1:1;
     g->boost+=5*delta;
-    if(g->boost<100) g->boost=100;
+    int minimum=g->planet?130:100;
+    if(g->boost<minimum) g->boost=minimum;
     if(g->boost>180) g->boost=180;
-    g->flight=simulate(g->method,steps[g->stepIndex],g->boost);
+    if(toggle || swap || change || delta)
+        g->flight=simulate(g->method,steps[g->stepIndex],g->boost,g->planet);
     if(IsKeyPressed(KEY_SPACE) || hit[3]) transition(g,FLY);
 }
 
@@ -269,6 +288,10 @@ static void hud(const Game *g,Vector2 mouse) {
     label(title,"ASTRAL EXPRESS",91,15,28,pale);
     label(mono,"W A R P   N A V I G A T O R",93,50,13,gold);
     label(mono,"01   /   ORBITAL GATE",515,30,19,muted);
+    Color accent=g->planet?gold:muted;
+    bool hoverGravity=plan && CheckCollisionPointRec(mouse,gravityButton);
+    DrawRectangleRounded(gravityButton,.3f,8,Fade(accent,hoverGravity?.26f:.12f));
+    center(mono,g->planet?"G   PLANET ON":"G   PLANET OFF",902,32,16,accent);
     DrawCircle(1043,41,4,plan?gold:c);
     label(mono,names[g->phase],1061,31,18,plan?gold:c);
     if(report){
@@ -284,7 +307,11 @@ static void hud(const Game *g,Vector2 mouse) {
         DrawLineEx((Vector2){38,113},(Vector2){66,113},3,c);
         label(mono,"Numerical",76,104,16,pale);
         for(int i=0;i<5;i++) DrawCircle(201+6*i,113,2,gold);
-        label(mono,"Analytical",236,104,16,pale);
+        label(mono,g->planet?"RK4 reference":"Analytical",236,104,16,pale);
+        if(g->planet) {
+            for(int i=0;i<3;i++) DrawCircle(400+12*i,113,2,muted);
+            label(mono,"No planet",436,104,16,pale);
+        }
     }
     DrawRectangle(0,538,1280,182,ink);
     DrawLine(0,538,1280,538,Fade(violet,.5f));
@@ -295,8 +322,8 @@ static void hud(const Game *g,Vector2 mouse) {
     label(mono,"ABS. ERROR",647,561,17,muted);
     label(mono,f->error<.0001?"<0.0001 px":TextFormat("%.4f px",f->error),769,560,19,pale);
     label(mono,"FLIGHT TIME",952,561,17,muted);
-    float elapsed=plan?0:g->phase==FLY?g->time:DURATION;
-    label(mono,TextFormat("%.2f / 4 s",elapsed),1081,560,19,pale);
+    float elapsed=plan?0:g->phase==FLY?g->time:f->duration;
+    label(mono,TextFormat("%.2f / %.2f s",elapsed,f->duration),1081,560,19,pale);
     const char *captions[]={"TAB    /    SOLVER","LEFT - RIGHT    /    STEP","DOWN - UP    /    LIFT","SPACE"};
     const char *values[]={g->method==RK4?"Runge-Kutta 4":"Euler",TextFormat("%.3g s",f->h),
                          TextFormat("%d px/s",g->boost),report?"Plan again":plan?"Launch":"In progress"};
@@ -330,8 +357,8 @@ int main(int argc,char **argv) {
     prepareArt();
     RenderTexture2D screen=LoadRenderTexture(SCR_W,SCR_H);
     SetTextureFilter(screen.texture,TEXTURE_FILTER_BILINEAR);
-    Game game={.method=EULER,.boost=160};
-    game.flight=simulate(game.method,1,160);
+    Game game={.method=EULER,.boost=160,.planet=true};
+    game.flight=simulate(game.method,1,160,game.planet);
     float clock=0;
     int frame=0, screenshots=0;
     bool failed=false;
@@ -344,6 +371,10 @@ int main(int argc,char **argv) {
         clock+=dt;
         if(check){
             if(frame==0) {
+                input(&game,(Vector2){900,41},true);
+                if(game.planet || game.flight.duration!=DURATION) failed=true;
+                input(&game,(Vector2){900,41},true);
+                if(!game.planet || game.flight.duration>=DURATION) failed=true;
                 input(&game,(Vector2){593,645},true);
                 if(game.flight.outcome!=CLEAR || game.stepIndex!=1) failed=true;
                 input(&game,(Vector2){536,645},true);
@@ -373,7 +404,7 @@ int main(int argc,char **argv) {
                 (frame==200 && (game.phase!=REPORT || game.flight.outcome!=IMPACT)) ||
                 (frame==360 && game.phase!=TUNNEL) ||
                 (frame==449 && (game.phase!=REPORT || game.flight.outcome!=CLEAR))) failed=true;
-            if(frame==0 || frame==134 || frame==200 || frame==360 || frame==449){
+            if(frame==0 || frame==262 || frame==134 || frame==200 || frame==360 || frame==449){
                 Image img=LoadImageFromTexture(screen.texture);
                 ImageFlipVertical(&img);
                 screenshots+=ExportImage(img,TextFormat("check-%d.png",frame));
@@ -388,5 +419,5 @@ int main(int argc,char **argv) {
     if(title.texture.id!=GetFontDefault().texture.id) UnloadFont(title);
     if(mono.texture.id!=GetFontDefault().texture.id) UnloadFont(mono);
     CloseWindow();
-    return check && (failed || screenshots!=5);
+    return check && (failed || screenshots!=6);
 }
