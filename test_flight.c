@@ -22,6 +22,7 @@ int main(void) {
         for (int i=1;i<=8;i*=2) {
             Flight f=simulate(m,1.0/i,160,false);
             printf("%s h=%.3f y=%.7f error=%.9f\n",m?"RK4":"Euler",f.h,stateAt(&f,4).y,f.error);
+            assert(f.evals==f.count*(m==RK4?4:1));
             assert(f.error<previous);
             if(i>1) assert(previous/f.error>(m?15:1.9));
             previous=f.error;
@@ -43,6 +44,11 @@ int main(void) {
             previous=p.error;
             for(int lift=130;lift<=180;lift+=5){
                 Flight g=simulate(m,steps[i],lift,true);
+                // 40 langkah bagi dua dan satu integrasi ulang di titik potong.
+                assert(g.evals==(g.count+41)*(m==RK4?4:1));
+                Flight timed=integrateFlight(m,steps[i],lift,true);
+                assert(timed.referenceCount==0 && timed.evals==g.evals);
+                assert(timed.duration==g.duration && timed.offset==g.offset);
                 assert(g.duration<DURATION && g.duration>(g.count-1)*g.h);
                 assert(g.duration<=g.count*g.h+1e-9);
                 assert(isfinite(g.error) && stateAt(&g,g.duration).x==GATE_X);

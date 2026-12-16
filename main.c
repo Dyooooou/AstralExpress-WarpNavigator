@@ -34,6 +34,8 @@ static void label(Font f,const char *s,int x,int y,int size,Color color) {
 static void center(Font f,const char *s,int x,int y,int size,Color color) {
     label(f,s,x-MeasureTextEx(f,s,size,1).x/2,y,size,color);
 }
+#include "analysis.h"
+
 static void star(float x,float y,float r,Color color) {
     DrawLineEx((Vector2){x-r,y},(Vector2){x+r,y},1.4f,color);
     DrawLineEx((Vector2){x,y-r*1.5f},(Vector2){x,y+r*1.5f},1.4f,color);
@@ -247,7 +249,18 @@ static void scene(const Game *g,float clock) {
 static Rectangle button(int i){
     return (Rectangle){36+i*305,607,289,73};
 }
+static Analysis analysis;
+
 static void input(Game *g,Vector2 mouse,bool click) {
+    if(analysis.open) {
+        analysisInput(&analysis,mouse,click);
+        return;
+    }
+    if((g->phase==PLAN || g->phase==REPORT) &&
+       (IsKeyPressed(KEY_A) || (click && CheckCollisionPointRec(mouse,analysisButton)))) {
+        openAnalysis(&analysis,g);
+        return;
+    }
     if(IsKeyPressed(KEY_R)) transition(g,PLAN);
     if(g->phase!=PLAN && g->phase!=REPORT) return;
     bool hit[4]={0};
@@ -287,7 +300,8 @@ static void hud(const Game *g,Vector2 mouse) {
     star(63,41,12,gold);
     label(title,"ASTRAL EXPRESS",91,15,28,pale);
     label(mono,"W A R P   N A V I G A T O R",93,50,13,gold);
-    label(mono,"01   /   ORBITAL GATE",515,30,19,muted);
+    if(plan || report) chip(analysisButton,"A   Analysis",mint,mouse,false);
+    label(mono,"01 / ORBITAL GATE",575,32,17,muted);
     Color accent=g->planet?gold:muted;
     bool hoverGravity=plan && CheckCollisionPointRec(mouse,gravityButton);
     DrawRectangleRounded(gravityButton,.3f,8,Fade(accent,hoverGravity?.26f:.12f));
@@ -388,12 +402,37 @@ int main(int argc,char **argv) {
                 input(&game,(Vector2){100,635},true);
                 input(&game,(Vector2){1100,635},true);
             }
+            if(frame==450 || frame==454) {
+                input(&game,(Vector2){430,40},true);
+                if(!analysis.open || analysis.runs[game.method][game.stepIndex].error!=game.flight.error) failed=true;
+            }
+            if(frame==451) {
+                input(&game,(Vector2){610,350},true);
+                input(&game,(Vector2){250,425},true);
+                input(&game,(Vector2){1210,420},true);
+                if(analysis.method!=EULER || analysis.index!=4 || analysis.page!=1) failed=true;
+            }
+            if(frame==452) {
+                for(int i=0;i<20;i++) input(&game,(Vector2){1210,420},true);
+                if(analysis.page!=pageCount(&analysis)-1) failed=true;
+            }
+            if(frame==453) {
+                input(&game,(Vector2){1150,40},true);
+                if(analysis.open || game.phase!=REPORT || game.method!=RK4 || game.stepIndex!=0) failed=true;
+                input(&game,(Vector2){1100,635},true);
+                input(&game,(Vector2){900,41},true);
+                input(&game,(Vector2){536,645},true);
+                if(game.planet || game.stepIndex!=4) failed=true;
+            }
         } else input(&game,mouse,IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
-        update(&game,dt);
+        if(!analysis.open) update(&game,dt);
         BeginTextureMode(screen);
         ClearBackground(ink);
-        scene(&game,clock);
-        hud(&game,mouse);
+        if(analysis.open) drawAnalysis(&analysis,&game,mouse);
+        else {
+            scene(&game,clock);
+            hud(&game,mouse);
+        }
         EndTextureMode();
         BeginDrawing();
         ClearBackground(BLACK);
@@ -404,13 +443,14 @@ int main(int argc,char **argv) {
                 (frame==200 && (game.phase!=REPORT || game.flight.outcome!=IMPACT)) ||
                 (frame==360 && game.phase!=TUNNEL) ||
                 (frame==449 && (game.phase!=REPORT || game.flight.outcome!=CLEAR))) failed=true;
-            if(frame==0 || frame==262 || frame==134 || frame==200 || frame==360 || frame==449){
+            if(frame==0 || frame==262 || frame==134 || frame==200 || frame==360 || frame==449 ||
+               frame==450 || frame==451 || frame==452 || frame==454){
                 Image img=LoadImageFromTexture(screen.texture);
                 ImageFlipVertical(&img);
                 screenshots+=ExportImage(img,TextFormat("check-%d.png",frame));
                 UnloadImage(img);
             }
-            if(++frame==450) break;
+            if(++frame==455) break;
         }
     }
     UnloadRenderTexture(screen);
@@ -419,5 +459,5 @@ int main(int argc,char **argv) {
     if(title.texture.id!=GetFontDefault().texture.id) UnloadFont(title);
     if(mono.texture.id!=GetFontDefault().texture.id) UnloadFont(mono);
     CloseWindow();
-    return check && (failed || screenshots!=6);
+    return check && (failed || screenshots!=10);
 }

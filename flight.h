@@ -11,13 +11,15 @@ typedef struct { double x, y, vx, vy; } State;
 typedef struct {
     State samples[MAX_STEPS+1];
     struct { double x, y; } reference[REF_POINTS];
-    int count, referenceCount;
+    int count, referenceCount, evals;
     double h, duration, error, offset;
     Outcome outcome;
 } Flight;
 
 double referenceY(double boost, double t);
 Outcome classify(double y);
+// Integrasi saja untuk pengukuran biaya, tanpa acuan dan galat.
+Flight integrateFlight(Solver method, double h, double boost, bool planet);
 Flight simulate(Solver method, double h, double boost, bool planet);
 State stateAt(const Flight *flight, double t);
 #endif

@@ -9,7 +9,7 @@ endif
 
 all: navigator$(EXT)
 
-navigator$(EXT): main.c art.h flight.c flight.h
+navigator$(EXT): main.c art.h analysis.h flight.c flight.h
 	$(CC) $(CFLAGS) main.c flight.c -o $@ $(LIBS)
 
 test: test_flight.c flight.c flight.h

@@ -15,6 +15,7 @@ make
 
 | Kontrol | Fungsi |
 |---|---|
+| A | Buka atau tutup Numerical Analysis dari perencanaan dan laporan penerbangan |
 | G | Aktifkan atau matikan tarikan planet saat merencanakan perjalanan |
 | Tab | Tukar Euler eksplisit dan Runge–Kutta orde 4 |
 | Kiri / Kanan | Geser pilihan langkah waktu h antara 1, 0,5, 0,25, 0,125 dan 0,05 detik |
@@ -24,6 +25,22 @@ make
 | Esc | Keluar |
 
 Panel bawah juga bisa diklik. Garis penuh mengikuti hasil numerik. Titik emas menunjukkan lintasan acuan. Saat planet aktif, titik abu-abu menunjukkan lintasan analitik tanpa planet. Warna jingga menandakan jalur berisiko, hijau menandakan jalur aman.
+
+## Numerical Analysis
+
+Tekan **A** atau klik **Analysis**. Panel menghitung ulang kedua metode dengan Lift dan gravitasi yang sama seperti misi saat ini. Pilihan di panel tidak mengubah rencana penerbangan.
+
+![Grafik konvergensi, perbandingan solver dan tabel iterasi](docs/analysis.png)
+
+- **Grafik** menampilkan galat absolut posisi vertikal di portal pada skala logaritmik untuk kedua sumbu. Dari kiri ke kanan, h mengecil dari 1 ke 0,05 detik. Kuning menunjukkan Euler dan hijau menunjukkan RK4. Pilih titik dengan mouse atau panah kiri dan kanan.
+- **Perbandingan** menampilkan galat terhadap acuan, posisi Y di portal, durasi penerbangan simulasi, jumlah langkah, jumlah evaluasi fungsi turunan, dan waktu komputasi untuk h yang dipilih.
+- **Tabel iterasi** dimulai pada kondisi awal n = 0. Kolom dt menunjukkan durasi langkah aktual, termasuk langkah terakhir yang bisa lebih pendek saat mencapai portal. Tekan Tab atau klik metode untuk mengganti tabel. Gunakan roda mouse, panah atas dan bawah, atau tombol halaman. Home dan End menuju halaman pertama dan terakhir.
+
+### Membaca biaya komputasi
+
+Euler mengevaluasi fungsi turunan satu kali per langkah, RK4 empat kali. Jika satu langkah melewati portal, solver juga menghitung 40 percobaan bagi dua dan satu langkah ulang hingga titik potong. Contohnya, pada Lift 160 px/s, planet aktif dan h = 1 s, masing-masing metode menyimpan 4 langkah. Total evaluasinya 45 untuk Euler dan 180 untuk RK4.
+
+Kolom **Mean time (us)** menunjukkan rata-rata waktu per simulasi dalam mikrodetik dari 256 pengulangan setiap kali panel dibuka. Pengukuran mencakup integrasi dan pencarian portal, serta mengecualikan penghitungan acuan dan rendering. Waktu bergantung pada perangkat dan beban sistem. Jumlah evaluasi fungsi dapat dibandingkan antarperangkat.
 
 ## Demo gravitasi planet
 
@@ -63,7 +80,7 @@ make test
 .\navigator.exe --check
 ```
 
-Tes pertama berjalan tanpa grafis dan memeriksa batas tabrakan, langkah Euler, hasil simulasi, interpolasi dan konvergensi. Tes kedua memerlukan konteks grafis Raylib. Tes menjalankan dua peluncuran dengan jendela tersembunyi, memeriksa kontrol serta fase animasi, dan menghasilkan enam berkas `check-*.png`. Kode keluar 0 menandakan lulus.
+Tes pertama berjalan tanpa grafis dan memeriksa batas tabrakan, langkah Euler, hasil simulasi, interpolasi dan konvergensi. Tes kedua memerlukan konteks grafis Raylib. Tes menjalankan dua peluncuran dengan jendela tersembunyi, memeriksa kontrol, fase animasi serta navigasi panel analisis, dan menghasilkan sepuluh berkas `check-*.png`. Kode keluar 0 menandakan lulus.
 
 Hasil uji saat planet aktif pada Lift = 160 px/s dengan y acuan sekitar 399,145669 px.
 
