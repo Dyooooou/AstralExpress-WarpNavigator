@@ -40,6 +40,32 @@ static void testEnergy(void) {
     }
 }
 
+static Pilot runPlanet(Planet planet) {
+    Pilot p=planetStart(planet);
+    while(!pilotDone(&p)) pilotStep(&p,(Thrust){0});
+    return p;
+}
+
+static void testPlanet(void) {
+    Pilot low=runPlanet((Planet){680,180,.5});
+    Pilot high=runPlanet((Planet){680,180,1});
+    Pilot shifted=runPlanet((Planet){840,190,1});
+    assert(!low.planetHit && low.s.x==GATE_X && classify(low.s.y)==CLEAR);
+    assert(fabs(low.s.y-345.437489)<1e-5);
+    assert(high.planetHit && high.s.x>high.planet.x+PLANET_RADIUS);
+    assert(!shifted.planetHit && shifted.s.x==GATE_X && classify(shifted.s.y)==CLEAR);
+    assert(runPlanet(defaultPlanet).planetHit);
+    assert(runPlanet((Planet){680,300,1}).planetHit);
+    printf("Planet at (680,180): 0.5x y=%.6f energy=%.4f kJ, 1x contact at %.4f s\n",
+           low.s.y,low.cruiseKJ,high.time);
+    Pilot stopped=high;
+    pilotStep(&stopped,(Thrust){0});
+    assert(stopped.time==high.time && stopped.cruiseKJ==high.cruiseKJ);
+    Pilot classic=pilotStart(VX,135);
+    while(!pilotDone(&classic)) pilotStep(&classic,(Thrust){0});
+    assert(!classic.planetHit && classic.planet.strength==1 && classic.planet.y==PLANET_Y);
+}
+
 static void testPilot(void) {
     Pilot aim=pilotStart(180,160);
     while(!pilotDone(&aim)) pilotStep(&aim,(Thrust){0});
@@ -73,6 +99,7 @@ static void testPilot(void) {
 }
 
 int main(void) {
+    testPlanet();
     testPilot();
     testEnergy();
     assert(START_X+VX*DURATION==GATE_X);

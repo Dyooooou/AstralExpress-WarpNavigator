@@ -7,10 +7,11 @@ typedef struct {
     State s;
     Planet planet;
     double time, cruiseKJ, reserve;
-    bool outside;
+    bool outside, solidPlanet, planetHit;
 } Pilot;
 
 Pilot pilotStart(double vx, double lift);
+Pilot planetStart(Planet planet);
 void pilotStep(Pilot *p, Thrust command);
 bool pilotDone(const Pilot *p);
 #endif
