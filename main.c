@@ -197,18 +197,20 @@ static void update(Game *g,float dt){
     }
 }
 
-static void gravityWell(float clock) {
-    DrawCircleGradient(PLANET_X,PLANET_Y,145,Fade(gold,.23f),BLANK);
+static void gravityWell(float clock,Planet planet) {
+    int x=planet.x,y=planet.y;
+    float range=115*sqrt(planet.strength);
+    DrawCircleGradient(x,y,30+range,Fade(gold,.23f),BLANK);
     for(int i=0;i<3;i++){
         float u=fmodf(clock*.48f+i/3.f,1);
-        DrawCircleLines(PLANET_X,PLANET_Y,PLANET_RADIUS+115*(1-u),Fade(gold,.32f*u));
+        DrawCircleLines(x,y,PLANET_RADIUS+range*(1-u),Fade(gold,.32f*u));
     }
-    DrawPlanet(PLANET_X,PLANET_Y,PLANET_RADIUS,(Color){181,84,48,255});
-    DrawCircleGradient(PLANET_X+18,PLANET_Y+12,57,(Color){48,15,44,220},BLANK);
-    DrawCircleLines(PLANET_X,PLANET_Y,PLANET_RADIUS,gold);
+    DrawPlanet(x,y,PLANET_RADIUS,(Color){181,84,48,255});
+    DrawCircleGradient(x+18,y+12,57,(Color){48,15,44,220},BLANK);
+    DrawCircleLines(x,y,PLANET_RADIUS,gold);
 }
 
-static void scene(const Game *g,float clock) {
+static void scene(const Game *g,float clock,Planet planet) {
     float t=g->time,y=GATE_Y+g->flight.offset;
     if(g->phase==TUNNEL) {
         ClearBackground((Color){22,7,52,255});
@@ -227,7 +229,7 @@ static void scene(const Game *g,float clock) {
         locomotive(185+660*u,GATE_Y,1+.6f*(1-u),.3f+.7f*u,0);
         EndScissorMode();
     } else {
-        if(g->planet) gravityWell(clock);
+        if(g->planet) gravityWell(clock,planet);
         portal(GATE_X,clock);
         switch(g->phase){
             case PLAN: case FLY: {
@@ -471,10 +473,10 @@ int main(int argc,char **argv) {
                 input(&game,(Vector2){536,645},true);
                 if(game.planet || game.stepIndex!=4) failed=true;
             }
-        } else if(check) {
+        } else if(check && frame<959) {
             if(frame==456 || frame==706) mode=HOME;
             if(frame==457 || frame==707){
-                mouse=(Vector2){243,frame==457?389:505};
+                mouse=(Vector2){243,frame==457?359:460};
                 mode=selectMode(&focus,mouse,true,true,0,0,false);
                 if(mode!=(frame==457?AIM:THRUSTER)) failed=true;
                 session=newSession(mode);
@@ -490,14 +492,45 @@ int main(int argc,char **argv) {
             if(frame==720 && fabs(session.pilot.time-.3)>1e-6) failed=true;
             if((frame==705 || frame==958) &&
                (session.ending.phase!=REPORT || session.ending.flight.outcome!=CLEAR)) failed=true;
+        } else if(check) {
+            if(frame==959) {
+                mode=HOME;
+                mouse=(Vector2){255,570};
+                if(selectMode(&focus,mouse,true,false,0,0,false)!=HOME || focus!=3) failed=true;
+            }
+            if(frame==960) {
+                mode=selectMode(&focus,(Vector2){255,570},false,true,0,0,false);
+                if(mode!=PLANET_MODE) failed=true;
+                session=newSession(mode);
+            }
+            if(frame==961) planetInput(&session,(Vector2){680,435},true,false,0,0,0);
+            if(frame==962) planetInput(&session,(Vector2){680,180},false,true,0,0,0);
+            if(frame==963) {
+                transition(&session.ending,FLY);
+                tickSession(&session,4,(Thrust){0});
+                if(!session.pilot.planetHit || session.ending.phase!=REPORT) failed=true;
+            }
+            if(frame==964) {
+                sessionInput(&session,mode,(Vector2){1100,635},true,dt);
+                planetInput(&session,(Vector2){0},false,false,-2,0,0);
+                if(session.pilot.planet.y!=180 || session.pilot.planet.strength!=.5) failed=true;
+            }
+            if(frame==965) {
+                sessionInput(&session,mode,(Vector2){1100,635},true,dt);
+                planetInput(&session,(Vector2){0},false,false,1,10,10);
+            }
+            if(frame>965) tickSession(&session,dt,(Thrust){0});
+            if(frame==1210 && (session.ending.phase!=REPORT || session.ending.flight.outcome!=CLEAR ||
+               fabs(session.pilot.s.y-345.437489)>1e-5)) failed=true;
         } else if(mode==HOME) {
             if(escape) break;
             Vector2 move=GetMouseDelta();
             mode=selectMode(&focus,mouse,move.x || move.y,click,
                             IsKeyPressed(KEY_DOWN)-IsKeyPressed(KEY_UP),
-                            IsKeyPressed(KEY_ONE)?1:IsKeyPressed(KEY_TWO)?2:IsKeyPressed(KEY_THREE)?3:0,
+                            IsKeyPressed(KEY_ONE)?1:IsKeyPressed(KEY_TWO)?2:IsKeyPressed(KEY_THREE)?3:
+                            IsKeyPressed(KEY_FOUR)?4:0,
                             IsKeyPressed(KEY_ENTER));
-            if(mode==AIM || mode==THRUSTER) session=newSession(mode);
+            if(mode>=AIM) session=newSession(mode);
         } else if(escape || (click && !analysis.open && CheckCollisionPointRec(mouse,mode==CLASSIC?classicMenu:homeBtn))) {
             if(mode==CLASSIC && analysis.open) analysis.open=false;
             else mode=HOME;
@@ -510,7 +543,7 @@ int main(int argc,char **argv) {
         else if(mode!=CLASSIC) drawSession(&session,mode,clock,mouse);
         else if(analysis.open) drawAnalysis(&analysis,&game,mouse);
         else {
-            scene(&game,clock);
+            scene(&game,clock,defaultPlanet);
             hud(&game,mouse);
         }
         EndTextureMode();
@@ -525,13 +558,14 @@ int main(int argc,char **argv) {
                 (frame==449 && (game.phase!=REPORT || game.flight.outcome!=CLEAR))) failed=true;
             if(frame==0 || frame==262 || frame==134 || frame==200 || frame==360 || frame==449 ||
                frame==450 || frame==451 || frame==452 || frame==454 || frame==455 ||
-               frame==456 || frame==459 || frame==705 || frame==707 || frame==713 || frame==720 || frame==958){
+               frame==456 || frame==459 || frame==705 || frame==707 || frame==713 || frame==720 || frame==958 ||
+               frame==959 || frame==960 || frame==962 || frame==963 || frame==964 || frame==1020 || frame==1210){
                 Image img=LoadImageFromTexture(screen.texture);
                 ImageFlipVertical(&img);
                 screenshots+=ExportImage(img,TextFormat("check-%d.png",frame));
                 UnloadImage(img);
             }
-            if(++frame==959) break;
+            if(++frame==1211) break;
         }
     }
     UnloadRenderTexture(screen);
@@ -540,5 +574,5 @@ int main(int argc,char **argv) {
     if(title.texture.id!=GetFontDefault().texture.id) UnloadFont(title);
     if(mono.texture.id!=GetFontDefault().texture.id) UnloadFont(mono);
     CloseWindow();
-    return check && (failed || screenshots!=18);
+    return check && (failed || screenshots!=25);
 }
