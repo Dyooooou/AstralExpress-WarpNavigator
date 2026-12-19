@@ -6,14 +6,16 @@ Prototipe game Komputasi Numerik dengan C99 dan Raylib. Misi pertama menguji pen
 
 ## Main di Windows
 
-Buka `warp-menu.exe` untuk versi tiga mode. Build ini membiarkan `navigator.exe` lama tetap utuh. Untuk membangun ulang dari kode sumber, gunakan GCC, Make dan Raylib 5.5. Pastikan header dan pustaka Raylib bisa ditemukan GCC. Dari direktori proyek jalankan perintah berikut di PowerShell.
+Buka `warp-menu.exe` untuk versi empat mode. Build ini membiarkan `navigator.exe` lama tetap utuh. Untuk membangun ulang dari kode sumber, gunakan GCC, Make dan Raylib 5.5. Pastikan header dan pustaka Raylib bisa ditemukan GCC. Dari direktori proyek jalankan perintah berikut di PowerShell.
 
 ```powershell
 make
 .\warp-menu.exe
 ```
 
-Klik mode atau gunakan panah atas/bawah dan Enter. Tombol 1, 2, dan 3 juga bisa langsung memilih mode. Esc kembali ke menu dan Esc dari menu keluar dari aplikasi. Classic menyimpan kondisi permainan selama aplikasi terbuka. Kedua mode interaktif memulai ulang misi setiap kali dipilih.
+Klik mode atau gunakan panah atas/bawah dan Enter. Tombol 1 sampai 4 juga bisa langsung memilih mode. Esc kembali ke menu dan Esc dari menu keluar dari aplikasi. Classic menyimpan kondisi permainan selama aplikasi terbuka. Mode lainnya memulai ulang misi setiap kali dipilih.
+
+Mode 2 sampai 4 memakai RK4 dengan langkah 1/120 detik dan tarikan planet aktif. Pertahankan ujung kereta di antara garis batas hingga mencapai portal dengan selisih vertikal kurang dari 70 px dari pusatnya. P atau Spasi menjeda dan melanjutkan penerbangan. R mengulang dari awal. Spasi dari laporan kembali ke persiapan.
 
 ### 2. Drag & Aim
 
@@ -27,7 +29,32 @@ Tekan Spasi lalu gunakan W/S untuk dorongan atas/bawah, A/D untuk mengerem atau 
 
 ![Koreksi arah di tengah perjalanan](docs/thruster.png)
 
-Kedua mode interaktif memakai RK4 dengan langkah 1/120 detik dan tarikan planet aktif. Pertahankan ujung kereta di antara garis batas hingga mencapai portal dengan selisih vertikal kurang dari 70 px dari pusatnya. P atau Spasi menjeda dan melanjutkan penerbangan. R mengulang dari awal. Spasi dari laporan kembali ke persiapan.
+### 4. Interactive Planet
+
+Arahkan kereta ke tengah portal dengan mengubah medan gravitasi sebelum peluncuran. Planet biru hanya dekorasi. Titik abu-abu menunjukkan lintasan analitik tanpa tarikan planet jingga. Kotak merah memperlihatkan posisi kereta saat diprediksi menyentuh planet.
+
+![Prediksi jalur aman dengan planet di atas lintasan](docs/planet.png)
+
+| Kontrol | Fungsi |
+|---|---|
+| Seret planet jingga | Atur pusat planet dalam rentang x 420–900 px dan y 165–460 px |
+| Panah / Shift kiri + panah | Geser 5 px / 1 px |
+| Roda mouse atau tombol − dan + | Ubah pengali gravitasi 0,25× sampai 2,00× per 0,25× |
+| Spasi | Luncurkan dengan planet terkunci. Dari laporan, kembali menyunting konfigurasi terakhir |
+| R | Pulihkan posisi (680, 435) px dan gravitasi 1,00× |
+
+**Percobaan gravitasi.** Tempatkan planet di (680, 180) px. Gunakan kecepatan awal tetap (180, −135) px/s. Jalankan konfigurasi A, tekan Spasi dari laporan, lalu turunkan gravitasi dua tingkat untuk menjalankan B. Pengali hanya mengubah parameter μ planet. Ukuran planet, hambatan, dan gravitasi latar tetap sama.
+
+| Percobaan | Gravitasi | Waktu simulasi | Hasil |
+|---|---:|---:|---|
+| A | 1,00× | 2,8750 s | Bagian belakang kereta menyentuh planet sebelum mencapai portal |
+| B | 0,50× | 3,9213 s | Lolos pada y = 345,4375 px dengan konsumsi 74,3392 kJ |
+
+Tarikan yang lebih lemah pada B memberi ruang bagi gerbong belakang. Program memeriksa kontak lingkaran planet berjari-jari 45 px dengan batas kereta 296 × 66 px setiap langkah. Ketika terjadi kontak, simulasi berhenti dan tidak memberikan angka selisih posisi di portal.
+
+![Kontak gerbong belakang pada gravitasi 1,00 kali](docs/planet-contact.png)
+
+![Laporan penerbangan pada gravitasi 0,50 kali](docs/planet-report.png)
 
 ### 1. Classic
 
@@ -123,7 +150,7 @@ x' = vx                 vx' = k dx
 y' = vy                 vy' = 60 - 0.15 vy + k dy
 ```
 
-Parameter mu bernilai 900000 px³/s² saat planet aktif dan nol saat nonaktif. Pelunakan sejauh 35 px membatasi percepatan di dekat pusat planet. Hanya portal yang memiliki deteksi tabrakan.
+Parameter mu dasar bernilai 900000 px³/s² saat planet aktif dan nol saat nonaktif. Pelunakan sejauh 35 px membatasi percepatan di dekat pusat planet. Mode Interactive Planet juga memeriksa tabrakan dengan planet.
 
 Euler eksplisit dan RK4 mengintegrasikan keempat komponen di `flight.c`. Saat sebuah langkah melewati x = 1040 px, metode bagi dua mencari durasi langkah terakhir agar kereta tiba di bidang portal. Animasi memakai interpolasi linear antarhasil langkah sehingga FPS tidak menentukan hasil akhir.
 
@@ -138,7 +165,11 @@ make test
 .\warp-menu.exe --check
 ```
 
-Tes pertama berjalan tanpa grafis dan memeriksa batas tabrakan, langkah Euler, hasil simulasi, interpolasi dan konvergensi. Pengujian energi mencakup daya konstan, polinom kubik, langkah terakhir yang lebih pendek, dan 280 konfigurasi penerbangan. Tes tambahan memeriksa 378 kombinasi kecepatan awal, koreksi arah dan habisnya cadangan. Tes kedua menggunakan jendela Raylib tersembunyi dan menjalankan skenario ketiga mode serta panel analisis. Tes ini menulis 18 berkas `check-*.png` di direktori kerja. Gunakan direktori terpisah untuk menyimpan hasil lama. Kode keluar 0 menandakan lulus.
+Tes pertama berjalan tanpa grafis dan memeriksa batas tabrakan, langkah Euler, hasil simulasi, interpolasi dan konvergensi. Pengujian energi mencakup daya konstan, polinom kubik, langkah terakhir yang lebih pendek, dan 280 konfigurasi penerbangan. Tes tambahan memeriksa 378 kombinasi kecepatan awal, koreksi arah dan habisnya cadangan.
+
+Uji planet mencakup 30 posisi dengan 8 tingkat gravitasi. Dari 240 kasus, 180 menyentuh planet, 1 keluar koridor dan 59 mencapai bidang portal. Pada 59 kasus tersebut, selisih vertikal maksimum antara RK4 120 Hz dan RK4 480 Hz sebesar 2,41 × 10⁻⁸ px. Ini mengukur konsistensi terhadap ukuran langkah. Tes terpisah membandingkan kasus tanpa tarikan planet dengan solusi analitik.
+
+Tes kedua menggunakan jendela Raylib tersembunyi dan menjalankan skenario keempat mode serta panel analisis. Tes ini menulis 25 berkas `check-*.png` di direktori kerja. Gunakan direktori terpisah untuk menyimpan hasil lama. Kode keluar 0 menandakan lulus.
 
 Hasil uji saat planet aktif pada Lift = 160 px/s dengan y acuan sekitar 399,145669 px.
 
