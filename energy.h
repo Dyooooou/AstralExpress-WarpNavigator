@@ -9,6 +9,7 @@ typedef struct {
     Energy cumulative[MAX_STEPS+1];
 } EnergyProfile;
 
+double powerKW(State s);
 Energy integratePower(double start, double mid, double end, double dt);
 EnergyProfile energyProfile(const Flight *flight);
 Energy energyAt(const Flight *flight, const EnergyProfile *profile, double time);

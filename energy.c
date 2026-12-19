@@ -2,7 +2,7 @@
 #include <math.h>
 
 // Game model: auxiliary load plus speed-dependent propulsion in kW.
-static double powerKW(State s) {
+double powerKW(State s) {
     return 4.0 + .0004*(s.vx*s.vx+s.vy*s.vy);
 }
 

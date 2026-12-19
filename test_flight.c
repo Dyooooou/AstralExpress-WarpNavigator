@@ -1,4 +1,5 @@
 #include "flight.h"
+#include "pilot.h"
 #include "energy.h"
 #include <math.h>
 #include <stdio.h>
@@ -39,7 +40,40 @@ static void testEnergy(void) {
     }
 }
 
+static void testPilot(void) {
+    Pilot aim=pilotStart(180,160);
+    while(!pilotDone(&aim)) pilotStep(&aim,(Thrust){0});
+    assert(!aim.outside && classify(aim.s.y)==CLEAR);
+    assert(fabs(aim.s.y-399.145669)<.00001);
+    assert(fabs(aim.cruiseKJ-81.014)<.01 && aim.reserve==RESERVE_KJ);
+    Pilot coast=pilotStart(180,145), steer=coast;
+    for(int i=0;i<24;i++) pilotStep(&steer,(Thrust){0,-100});
+    while(!pilotDone(&steer)) pilotStep(&steer,(Thrust){0});
+    while(!pilotDone(&coast)) pilotStep(&coast,(Thrust){0});
+    printf("Thruster coast y=%.4f, W 0.2s y=%.4f reserve=%.2f\n",coast.s.y,steer.s.y,steer.reserve);
+    assert(coast.outside || classify(coast.s.y)!=CLEAR);
+    assert(!steer.outside && classify(steer.s.y)==CLEAR);
+    assert(fabs(steer.reserve-27.6)<1e-8);
+    Pilot boost=pilotStart(180,145),brake=boost;
+    pilotStep(&boost,(Thrust){155,0});
+    pilotStep(&brake,(Thrust){-75,100});
+    assert(boost.s.vx>brake.s.vx && brake.s.vy>boost.s.vy);
+    boost.reserve=.01;
+    pilotStep(&boost,(Thrust){155,0});
+    assert(boost.reserve==0);
+    Pilot empty=boost;
+    pilotStep(&empty,(Thrust){155,-100});
+    pilotStep(&boost,(Thrust){0});
+    assert(empty.s.vx==boost.s.vx && empty.s.vy==boost.s.vy);
+    for(int x=140;x<=240;x+=5) for(int y=110;y<=195;y+=5) {
+        Pilot p=pilotStart(x,y);
+        while(!pilotDone(&p)) pilotStep(&p,(Thrust){0});
+        assert(isfinite(p.cruiseKJ) && p.time<9.01 && (p.outside || p.s.x==GATE_X));
+    }
+}
+
 int main(void) {
+    testPilot();
     testEnergy();
     assert(START_X+VX*DURATION==GATE_X);
     assert(fabs(referenceY(160,4)-340.5634414177)<1e-8);

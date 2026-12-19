@@ -5,24 +5,24 @@
 // Pixel, detik. Arah positif sumbu y ke bawah.
 static const double gravity=60, drag=0.15, mu=900000, softening=35;
 
-static State slope(State s, bool planet, int *evals) {
+static State slope(State s, bool planet, int *evals, Thrust thrust) {
     (*evals)++;
     double dx=PLANET_X-s.x, dy=PLANET_Y-s.y;
     double r2=dx*dx+dy*dy+softening*softening;
     double factor=planet ? mu/(r2*sqrt(r2)) : 0;
-    return (State){s.vx,s.vy,dx*factor,gravity-drag*s.vy+dy*factor};
+    return (State){s.vx,s.vy,dx*factor+thrust.ax,gravity-drag*s.vy+dy*factor+thrust.ay};
 }
 
 static State advance(State s, State k, double h) {
     return (State){s.x+h*k.x, s.y+h*k.y, s.vx+h*k.vx, s.vy+h*k.vy};
 }
 
-static State step(State s, Solver method, double h, bool planet, int *evals) {
-    State k1=slope(s,planet,evals);
+static State step(State s, Solver method, double h, bool planet, int *evals, Thrust thrust) {
+    State k1=slope(s,planet,evals,thrust);
     if (method==EULER) return advance(s,k1,h);
-    State k2=slope(advance(s,k1,h/2),planet,evals);
-    State k3=slope(advance(s,k2,h/2),planet,evals);
-    State k4=slope(advance(s,k3,h),planet,evals);
+    State k2=slope(advance(s,k1,h/2),planet,evals,thrust);
+    State k3=slope(advance(s,k2,h/2),planet,evals,thrust);
+    State k4=slope(advance(s,k3,h),planet,evals,thrust);
     State sum={k1.x+2*k2.x+2*k3.x+k4.x, k1.y+2*k2.y+2*k3.y+k4.y,
                k1.vx+2*k2.vx+2*k3.vx+k4.vx, k1.vy+2*k2.vy+2*k3.vy+k4.vy};
     return advance(s,sum,h/6);
@@ -30,18 +30,18 @@ static State step(State s, Solver method, double h, bool planet, int *evals) {
 
 // Potong langkah terakhir tepat di bidang portal. Pada rentang kontrol
 // misi ini vx selalu positif, jadi hanya ada satu waktu perpotongan.
-static State gateStep(State s, Solver method, double *dt, bool planet, int *evals) {
-    State next=step(s,method,*dt,planet,evals);
+State gateStep(State s, Solver method, double *dt, bool planet, int *evals, Thrust thrust) {
+    State next=step(s,method,*dt,planet,evals,thrust);
     if (next.x<GATE_X-1e-9) return next;
     if (next.x>GATE_X+1e-9) {
         double lo=0,hi=*dt;
         for (int i=0;i<40;i++) {
             double mid=(lo+hi)/2;
-            if (step(s,method,mid,planet,evals).x<GATE_X) lo=mid;
+            if (step(s,method,mid,planet,evals,thrust).x<GATE_X) lo=mid;
             else hi=mid;
         }
         *dt=(lo+hi)/2;
-        next=step(s,method,*dt,planet,evals);
+        next=step(s,method,*dt,planet,evals,thrust);
     }
     next.x=GATE_X;
     return next;
@@ -65,7 +65,7 @@ static double referencePath(Flight *f, double boost, bool planet) {
         } else if(i>0) {
             for(int j=0;j<20 && s.x<GATE_X;j++){
                 double dt=.0025;
-                s=gateStep(s,RK4,&dt,true,&referenceEvals);
+                s=gateStep(s,RK4,&dt,true,&referenceEvals,(Thrust){0});
             }
         }
         f->reference[i].x=s.x;
@@ -91,7 +91,7 @@ Flight integrateFlight(Solver method, double h, double boost, bool planet) {
     f.samples[0]=(State){START_X,START_Y,VX,-boost};
     while(f.samples[f.count].x<GATE_X && f.count<MAX_STEPS) {
         double dt=h;
-        f.samples[f.count+1]=gateStep(f.samples[f.count],method,&dt,planet,&f.evals);
+        f.samples[f.count+1]=gateStep(f.samples[f.count],method,&dt,planet,&f.evals,(Thrust){0});
         f.duration=f.count*h+dt;
         f.count++;
     }

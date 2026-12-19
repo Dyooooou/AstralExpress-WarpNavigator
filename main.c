@@ -1,6 +1,7 @@
 #include "art.h"
 #include "flight.h"
 #include "energy.h"
+#include "pilot.h"
 #include "rlgl.h"
 #include <string.h>
 
@@ -16,6 +17,7 @@ typedef struct {
 } Game;
 static const Rectangle meterButton={615,92,190,32};
 static const Rectangle gravityButton={807,21,190,40};
+static const Rectangle classicMenu={575,21,166,40};
 static const double steps[]={1,.5,.25,.125,.05};
 static const Color gold={255,208,126,255}, mint={90,237,209,255},
     muted={161,177,207,255}, ink={11,17,35,255}, hot={255,123,89,255},
@@ -195,6 +197,17 @@ static void update(Game *g,float dt){
     }
 }
 
+static void gravityWell(float clock) {
+    DrawCircleGradient(PLANET_X,PLANET_Y,145,Fade(gold,.23f),BLANK);
+    for(int i=0;i<3;i++){
+        float u=fmodf(clock*.48f+i/3.f,1);
+        DrawCircleLines(PLANET_X,PLANET_Y,PLANET_RADIUS+115*(1-u),Fade(gold,.32f*u));
+    }
+    DrawPlanet(PLANET_X,PLANET_Y,PLANET_RADIUS,(Color){181,84,48,255});
+    DrawCircleGradient(PLANET_X+18,PLANET_Y+12,57,(Color){48,15,44,220},BLANK);
+    DrawCircleLines(PLANET_X,PLANET_Y,PLANET_RADIUS,gold);
+}
+
 static void scene(const Game *g,float clock) {
     float t=g->time,y=GATE_Y+g->flight.offset;
     if(g->phase==TUNNEL) {
@@ -214,16 +227,7 @@ static void scene(const Game *g,float clock) {
         locomotive(185+660*u,GATE_Y,1+.6f*(1-u),.3f+.7f*u,0);
         EndScissorMode();
     } else {
-        if(g->planet){
-            DrawCircleGradient(PLANET_X,PLANET_Y,145,Fade(gold,.23f),BLANK);
-            for(int i=0;i<3;i++){
-                float u=fmodf(clock*.48f+i/3.f,1);
-                DrawCircleLines(PLANET_X,PLANET_Y,PLANET_RADIUS+115*(1-u),Fade(gold,.32f*u));
-            }
-            DrawPlanet(PLANET_X,PLANET_Y,PLANET_RADIUS,(Color){181,84,48,255});
-            DrawCircleGradient(PLANET_X+18,PLANET_Y+12,57,(Color){48,15,44,220},BLANK);
-            DrawCircleLines(PLANET_X,PLANET_Y,PLANET_RADIUS,gold);
-        }
+        if(g->planet) gravityWell(clock);
         portal(GATE_X,clock);
         switch(g->phase){
             case PLAN: case FLY: {
@@ -308,7 +312,7 @@ static void hud(const Game *g,Vector2 mouse) {
     label(title,"ASTRAL EXPRESS",91,15,28,pale);
     label(mono,"W A R P   N A V I G A T O R",93,50,13,gold);
     if(plan || report) chip(analysisButton,"A   Analysis",mint,mouse,false);
-    label(mono,"01 / ORBITAL GATE",575,32,17,muted);
+    chip(classicMenu,"ESC   Menu",muted,mouse,false);
     Color accent=g->planet?gold:muted;
     bool hoverGravity=plan && CheckCollisionPointRec(mouse,gravityButton);
     DrawRectangleRounded(gravityButton,.3f,8,Fade(accent,hoverGravity?.26f:.12f));
@@ -375,15 +379,18 @@ static void hud(const Game *g,Vector2 mouse) {
         }
         if(active) label(mono,">>",r.x+222,r.y+30,25,ink);
     }
-    label(mono,"R   Return to planning        ESC   Quit",38,691,14,muted);
+    label(mono,"R   Return to planning        ESC   Main menu",38,691,14,muted);
     label(mono,TextFormat("%d solver steps",f->count),1100,691,14,muted);
 }
+
+#include "modes.h"
 
 int main(int argc,char **argv) {
     bool check=argc>1 && strcmp(argv[1],"--check")==0;
     SetConfigFlags(FLAG_MSAA_4X_HINT | (check?FLAG_WINDOW_HIDDEN:FLAG_WINDOW_RESIZABLE));
     InitWindow(SCR_W,SCR_H,"Astral Express | Warp Navigator");
     if(!IsWindowReady()) return 1;
+    SetExitKey(KEY_NULL);
     if(!check) {
         SetWindowMinSize(800,450);
         SetTargetFPS(60);
@@ -394,6 +401,9 @@ int main(int argc,char **argv) {
     Game game={.method=EULER,.boost=160,.planet=true};
     game.flight=simulate(game.method,1,160,game.planet);
     game.energy=energyProfile(&game.flight);
+    Mode mode=check?CLASSIC:HOME;
+    int focus=0;
+    Session session={0};
     float clock=0;
     int frame=0, screenshots=0;
     bool failed=false;
@@ -404,7 +414,9 @@ int main(int argc,char **argv) {
         Vector2 mouse={(GetMouseX()-dest.x)/scale,(GetMouseY()-dest.y)/scale};
         float dt=check?1.f/30:fminf(GetFrameTime(),.08f);
         clock+=dt;
-        if(check){
+        bool click=IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+        bool escape=IsKeyPressed(KEY_ESCAPE);
+        if(check && frame<456){
             if(frame==0) {
                 input(&game,(Vector2){700,110},true);
                 if(!game.trapezoid) failed=true;
@@ -459,11 +471,44 @@ int main(int argc,char **argv) {
                 input(&game,(Vector2){536,645},true);
                 if(game.planet || game.stepIndex!=4) failed=true;
             }
-        } else input(&game,mouse,IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
-        if(!analysis.open) update(&game,dt);
+        } else if(check) {
+            if(frame==456 || frame==706) mode=HOME;
+            if(frame==457 || frame==707){
+                mouse=(Vector2){243,frame==457?389:505};
+                mode=selectMode(&focus,mouse,true,true,0,0,false);
+                if(mode!=(frame==457?AIM:THRUSTER)) failed=true;
+                session=newSession(mode);
+            }
+            if(frame>=458 && frame<=460) {
+                mouse=frame==458?(Vector2){280,425}:(Vector2){180,485};
+                aimInput(&session,mouse,frame==458,frame==460,false);
+            }
+            if(frame==708) transition(&session.ending,FLY);
+            if(frame==717 || frame==723) session.paused=!session.paused;
+            if(mode==AIM || mode==THRUSTER)
+                tickSession(&session,dt,(Thrust){0,frame>=708 && frame<714?-100:0});
+            if(frame==720 && fabs(session.pilot.time-.3)>1e-6) failed=true;
+            if((frame==705 || frame==958) &&
+               (session.ending.phase!=REPORT || session.ending.flight.outcome!=CLEAR)) failed=true;
+        } else if(mode==HOME) {
+            if(escape) break;
+            Vector2 move=GetMouseDelta();
+            mode=selectMode(&focus,mouse,move.x || move.y,click,
+                            IsKeyPressed(KEY_DOWN)-IsKeyPressed(KEY_UP),
+                            IsKeyPressed(KEY_ONE)?1:IsKeyPressed(KEY_TWO)?2:IsKeyPressed(KEY_THREE)?3:0,
+                            IsKeyPressed(KEY_ENTER));
+            if(mode==AIM || mode==THRUSTER) session=newSession(mode);
+        } else if(escape || (click && !analysis.open && CheckCollisionPointRec(mouse,mode==CLASSIC?classicMenu:homeBtn))) {
+            if(mode==CLASSIC && analysis.open) analysis.open=false;
+            else mode=HOME;
+        } else if(mode==CLASSIC) input(&game,mouse,click);
+        else sessionInput(&session,mode,mouse,click,dt);
+        if(mode==CLASSIC && !analysis.open) update(&game,dt);
         BeginTextureMode(screen);
         ClearBackground(ink);
-        if(analysis.open) drawAnalysis(&analysis,&game,mouse);
+        if(mode==HOME) drawMenu(focus,clock);
+        else if(mode!=CLASSIC) drawSession(&session,mode,clock,mouse);
+        else if(analysis.open) drawAnalysis(&analysis,&game,mouse);
         else {
             scene(&game,clock);
             hud(&game,mouse);
@@ -479,13 +524,14 @@ int main(int argc,char **argv) {
                 (frame==360 && game.phase!=TUNNEL) ||
                 (frame==449 && (game.phase!=REPORT || game.flight.outcome!=CLEAR))) failed=true;
             if(frame==0 || frame==262 || frame==134 || frame==200 || frame==360 || frame==449 ||
-               frame==450 || frame==451 || frame==452 || frame==454 || frame==455){
+               frame==450 || frame==451 || frame==452 || frame==454 || frame==455 ||
+               frame==456 || frame==459 || frame==705 || frame==707 || frame==713 || frame==720 || frame==958){
                 Image img=LoadImageFromTexture(screen.texture);
                 ImageFlipVertical(&img);
                 screenshots+=ExportImage(img,TextFormat("check-%d.png",frame));
                 UnloadImage(img);
             }
-            if(++frame==456) break;
+            if(++frame==959) break;
         }
     }
     UnloadRenderTexture(screen);
@@ -494,5 +540,5 @@ int main(int argc,char **argv) {
     if(title.texture.id!=GetFontDefault().texture.id) UnloadFont(title);
     if(mono.texture.id!=GetFontDefault().texture.id) UnloadFont(mono);
     CloseWindow();
-    return check && (failed || screenshots!=11);
+    return check && (failed || screenshots!=18);
 }

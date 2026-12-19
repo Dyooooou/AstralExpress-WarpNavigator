@@ -8,6 +8,8 @@ enum { START_X=320, START_Y=425, GATE_X=1040, GATE_Y=340, VX=180,
 typedef enum { EULER, RK4 } Solver;
 typedef enum { CLEAR, IMPACT, MISS } Outcome;
 typedef struct { double x, y, vx, vy; } State;
+typedef struct { double ax, ay; } Thrust;
+State gateStep(State s, Solver method, double *dt, bool planet, int *evals, Thrust thrust);
 typedef struct {
     State samples[MAX_STEPS+1];
     struct { double x, y; } reference[REF_POINTS];

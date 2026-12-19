@@ -2,16 +2,36 @@
 
 Prototipe game Komputasi Numerik dengan C99 dan Raylib. Misi pertama menguji pengaruh metode integrasi dan ukuran langkah terhadap keberhasilan kereta melewati portal.
 
-![Perencanaan lintasan](docs/planning.png)
+![Menu pemilihan mode](docs/menu.png)
 
 ## Main di Windows
 
-Buka `navigator.exe` hasil kompilasi. Untuk membangun ulang dari kode sumber, gunakan GCC, Make dan Raylib 5.5. Pastikan header dan pustaka Raylib bisa ditemukan GCC. Dari direktori proyek jalankan perintah berikut di PowerShell.
+Buka `warp-menu.exe` untuk versi tiga mode. Build ini membiarkan `navigator.exe` lama tetap utuh. Untuk membangun ulang dari kode sumber, gunakan GCC, Make dan Raylib 5.5. Pastikan header dan pustaka Raylib bisa ditemukan GCC. Dari direktori proyek jalankan perintah berikut di PowerShell.
 
 ```powershell
 make
-.\navigator.exe
+.\warp-menu.exe
 ```
+
+Klik mode atau gunakan panah atas/bawah dan Enter. Tombol 1, 2, dan 3 juga bisa langsung memilih mode. Esc kembali ke menu dan Esc dari menu keluar dari aplikasi. Classic menyimpan kondisi permainan selama aplikasi terbuka. Kedua mode interaktif memulai ulang misi setiap kali dipilih.
+
+### 2. Drag & Aim
+
+Klik dan tahan badan kereta. Tarik ke kiri untuk menambah kecepatan mendatar dan ke bawah untuk menambah gaya angkat awal. Titik hijau memprediksi jalur aman, jingga menunjukkan risiko. Lepas untuk meluncur atau klik kanan untuk membatalkan. Coba tarik 100 piksel ke kiri dan 60 piksel ke bawah pada resolusi internal 1280 × 720. Hasilnya kecepatan awal (180, −160) px/s. Angka energi menunjukkan konsumsi saat ini dan perkiraan total dengan Simpson 1/3.
+
+![Pratinjau tarikan kereta](docs/aim.png)
+
+### 3. Real-time Thruster
+
+Tekan Spasi lalu gunakan W/S untuk dorongan atas/bawah, A/D untuk mengerem atau mempercepat, dan Shift untuk boost ke depan. Coba tahan W sekitar 0,2 detik saat meluncur lalu lepaskan. Titik perjalanan memprediksi lintasan jika semua tombol dilepas sekarang. Cadangan manuver terpisah sebesar 30 kJ berkurang dengan daya 0,12 kali besar percepatan dorongan dalam satuan permainan. Saat habis, dorongan berhenti dan kereta tetap meluncur.
+
+![Koreksi arah di tengah perjalanan](docs/thruster.png)
+
+Kedua mode interaktif memakai RK4 dengan langkah 1/120 detik dan tarikan planet aktif. Pertahankan ujung kereta di antara garis batas hingga mencapai portal dengan selisih vertikal kurang dari 70 px dari pusatnya. P atau Spasi menjeda dan melanjutkan penerbangan. R mengulang dari awal. Spasi dari laporan kembali ke persiapan.
+
+### 1. Classic
+
+![Perencanaan lintasan](docs/planning.png)
 
 | Kontrol | Fungsi |
 |---|---|
@@ -24,7 +44,7 @@ make
 | Bawah / Atas | Kurangi atau tambah kecepatan awal ke atas (Lift) sebesar 5 px/s |
 | Spasi | Luncurkan kereta atau kembali dari laporan |
 | R | Kembali ke perencanaan dengan parameter saat ini |
-| Esc | Keluar |
+| Esc | Tutup panel analisis atau kembali ke menu |
 
 Panel bawah juga bisa diklik. Garis penuh mengikuti hasil numerik. Titik emas menunjukkan lintasan acuan. Saat planet aktif, titik abu-abu menunjukkan lintasan analitik tanpa planet. Warna jingga menandakan jalur berisiko, hijau menandakan jalur aman.
 
@@ -115,10 +135,10 @@ Euler eksplisit dan RK4 mengintegrasikan keempat komponen di `flight.c`. Saat se
 
 ```powershell
 make test
-.\navigator.exe --check
+.\warp-menu.exe --check
 ```
 
-Tes pertama berjalan tanpa grafis dan memeriksa batas tabrakan, langkah Euler, hasil simulasi, interpolasi dan konvergensi. Pengujian energi mencakup daya konstan, polinom kubik, langkah terakhir yang lebih pendek, dan 280 konfigurasi penerbangan. Tes kedua memerlukan konteks grafis Raylib. Tes menjalankan dua peluncuran dengan jendela tersembunyi, memeriksa kontrol, fase animasi serta navigasi panel analisis, dan menghasilkan sebelas berkas `check-*.png`. Kode keluar 0 menandakan lulus.
+Tes pertama berjalan tanpa grafis dan memeriksa batas tabrakan, langkah Euler, hasil simulasi, interpolasi dan konvergensi. Pengujian energi mencakup daya konstan, polinom kubik, langkah terakhir yang lebih pendek, dan 280 konfigurasi penerbangan. Tes tambahan memeriksa 378 kombinasi kecepatan awal, koreksi arah dan habisnya cadangan. Tes kedua menggunakan jendela Raylib tersembunyi dan menjalankan skenario ketiga mode serta panel analisis. Tes ini menulis 18 berkas `check-*.png` di direktori kerja. Gunakan direktori terpisah untuk menyimpan hasil lama. Kode keluar 0 menandakan lulus.
 
 Hasil uji saat planet aktif pada Lift = 160 px/s dengan y acuan sekitar 399,145669 px.
 

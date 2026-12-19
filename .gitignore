@@ -1,6 +1,9 @@
 *.exe
 *.o
 /navigator
+/warp-menu
+/test_modes
 /test_flight
 /check-*.png
+/.mode-review/
 /.vscode/
