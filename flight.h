@@ -9,7 +9,9 @@ typedef enum { EULER, RK4 } Solver;
 typedef enum { CLEAR, IMPACT, MISS } Outcome;
 typedef struct { double x, y, vx, vy; } State;
 typedef struct { double ax, ay; } Thrust;
-State gateStep(State s, Solver method, double *dt, bool planet, int *evals, Thrust thrust);
+typedef struct { double x, y, strength; } Planet;
+extern const Planet defaultPlanet;
+State gateStep(State s, Solver method, double *dt, Planet planet, int *evals, Thrust thrust);
 typedef struct {
     State samples[MAX_STEPS+1];
     struct { double x, y; } reference[REF_POINTS];

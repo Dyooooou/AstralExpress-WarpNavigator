@@ -5,11 +5,13 @@
 // Pixel, detik. Arah positif sumbu y ke bawah.
 static const double gravity=60, drag=0.15, mu=900000, softening=35;
 
-static State slope(State s, bool planet, int *evals, Thrust thrust) {
+const Planet defaultPlanet={PLANET_X,PLANET_Y,1};
+
+static State slope(State s, Planet planet, int *evals, Thrust thrust) {
     (*evals)++;
-    double dx=PLANET_X-s.x, dy=PLANET_Y-s.y;
+    double dx=planet.x-s.x, dy=planet.y-s.y;
     double r2=dx*dx+dy*dy+softening*softening;
-    double factor=planet ? mu/(r2*sqrt(r2)) : 0;
+    double factor=planet.strength*mu/(r2*sqrt(r2));
     return (State){s.vx,s.vy,dx*factor+thrust.ax,gravity-drag*s.vy+dy*factor+thrust.ay};
 }
 
@@ -17,7 +19,7 @@ static State advance(State s, State k, double h) {
     return (State){s.x+h*k.x, s.y+h*k.y, s.vx+h*k.vx, s.vy+h*k.vy};
 }
 
-static State step(State s, Solver method, double h, bool planet, int *evals, Thrust thrust) {
+static State step(State s, Solver method, double h, Planet planet, int *evals, Thrust thrust) {
     State k1=slope(s,planet,evals,thrust);
     if (method==EULER) return advance(s,k1,h);
     State k2=slope(advance(s,k1,h/2),planet,evals,thrust);
@@ -30,7 +32,7 @@ static State step(State s, Solver method, double h, bool planet, int *evals, Thr
 
 // Potong langkah terakhir tepat di bidang portal. Pada rentang kontrol
 // misi ini vx selalu positif, jadi hanya ada satu waktu perpotongan.
-State gateStep(State s, Solver method, double *dt, bool planet, int *evals, Thrust thrust) {
+State gateStep(State s, Solver method, double *dt, Planet planet, int *evals, Thrust thrust) {
     State next=step(s,method,*dt,planet,evals,thrust);
     if (next.x<GATE_X-1e-9) return next;
     if (next.x>GATE_X+1e-9) {
@@ -65,7 +67,7 @@ static double referencePath(Flight *f, double boost, bool planet) {
         } else if(i>0) {
             for(int j=0;j<20 && s.x<GATE_X;j++){
                 double dt=.0025;
-                s=gateStep(s,RK4,&dt,true,&referenceEvals,(Thrust){0});
+                s=gateStep(s,RK4,&dt,defaultPlanet,&referenceEvals,(Thrust){0});
             }
         }
         f->reference[i].x=s.x;
@@ -91,7 +93,8 @@ Flight integrateFlight(Solver method, double h, double boost, bool planet) {
     f.samples[0]=(State){START_X,START_Y,VX,-boost};
     while(f.samples[f.count].x<GATE_X && f.count<MAX_STEPS) {
         double dt=h;
-        f.samples[f.count+1]=gateStep(f.samples[f.count],method,&dt,planet,&f.evals,(Thrust){0});
+        f.samples[f.count+1]=gateStep(f.samples[f.count],method,&dt,
+            planet?defaultPlanet:(Planet){0},&f.evals,(Thrust){0});
         f.duration=f.count*h+dt;
         f.count++;
     }
