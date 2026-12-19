@@ -46,6 +46,39 @@ static Pilot runPlanet(Planet planet) {
     return p;
 }
 
+static void testPlanetSweep(void) {
+    // The zero-strength limit has an analytic solution even with vertical drag.
+    Pilot freeFlight=runPlanet((Planet){840,165,0});
+    assert(fabs(freeFlight.time-DURATION)<1e-9);
+    assert(fabs(freeFlight.s.y-referenceY(135,DURATION))<1e-7);
+
+    const int xs[]={420,540,680,790,900};
+    const int ys[]={165,180,240,300,380,460};
+    int hits=0,arrivals=0,exits=0;
+    double worst=0;
+    for(int i=0;i<5;i++) for(int j=0;j<6;j++) for(int k=1;k<=8;k++) {
+        Planet q={xs[i],ys[j],.25*k};
+        Pilot p=runPlanet(q);
+        assert(isfinite(p.cruiseKJ) && p.cruiseKJ>0 && p.time<9.01);
+        if(p.planetHit) { hits++; continue; }
+        if(p.outside) { exits++; continue; }
+        arrivals++;
+        assert(p.s.x==GATE_X);
+        // Compare gate height with a four-times finer RK4 integration.
+        State ref=planetStart(q).s;
+        int evals=0;
+        for(int n=0;n<10*4*PILOT_HZ && ref.x<GATE_X;n++) {
+            double dt=1.0/(4*PILOT_HZ);
+            ref=gateStep(ref,RK4,&dt,q,&evals,(Thrust){0});
+        }
+        assert(ref.x==GATE_X && isfinite(ref.y));
+        worst=fmax(worst,fabs(ref.y-p.s.y));
+    }
+    printf("Planet sweep: %d contacts, %d exits, %d at gate, max |dy| %.9g px\n",
+           hits,exits,arrivals,worst);
+    assert(hits>0 && arrivals>0 && worst<1e-5);
+}
+
 static void testPlanet(void) {
     Pilot low=runPlanet((Planet){680,180,.5});
     Pilot high=runPlanet((Planet){680,180,1});
@@ -99,6 +132,7 @@ static void testPilot(void) {
 }
 
 int main(void) {
+    testPlanetSweep();
     testPlanet();
     testPilot();
     testEnergy();
