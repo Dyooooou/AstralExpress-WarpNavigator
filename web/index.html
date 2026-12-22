@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070c1f">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23070c1f'/%3E%3Cpath d='M16 1l3 12 11 3-11 3-3 12-3-12-11-3 11-3Z' fill='%23ffcf81'/%3E%3C/svg%3E">
+  <title>Astral Express | Warp Navigator</title>
+  <style>
+    body { margin: 0; background: #070c1f; color: #ffcf81; font: 1rem system-ui, sans-serif;
+           display: grid; place-items: center; height: 100vh; height: 100dvh; overflow: hidden; }
+    canvas { display: block; width: min(100vw, 177.7778vh); width: min(100vw, 177.7778dvh);
+             height: auto; aspect-ratio: 16 / 9; outline: none; touch-action: none; }
+    #status { position: absolute; text-align: center; padding: 1rem; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" width="1280" height="720" tabindex="0" aria-label="Warp Navigator. Choose a mode with keys 1 to 4. Escape returns to the menu."></canvas>
+  <div id="status" role="status">Loading Warp Navigator…</div>
+  <script>
+    const canvas = document.getElementById('canvas');
+    const message = document.getElementById('status');
+    function showError() {
+      message.hidden = false;
+      message.textContent = 'Unable to load Warp Navigator. Check your connection and WebGL support, then refresh.';
+    }
+    canvas.addEventListener('contextmenu', event => event.preventDefault());
+    canvas.addEventListener('webglcontextlost', showError);
+    canvas.addEventListener('pointerdown', event => {
+      canvas.focus();
+      if (event.pointerType === 'mouse') canvas.setPointerCapture(event.pointerId);
+    });
+    window.addEventListener('keydown', event => {
+      if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code))
+        event.preventDefault();
+    });
+    var Module = {
+      canvas,
+      onAbort: showError,
+      onRuntimeInitialized() { message.hidden = true; canvas.focus(); }
+    };
+  </script>
+  <script src="game.js" onerror="showError()"></script>
+</body>
+</html>

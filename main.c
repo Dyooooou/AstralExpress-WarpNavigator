@@ -4,6 +4,9 @@
 #include "pilot.h"
 #include "rlgl.h"
 #include <string.h>
+#ifdef PLATFORM_WEB
+#include <emscripten/emscripten.h>
+#endif
 
 typedef enum { PLAN, FLY, ENTER, TUNNEL, ARRIVE, CRASH, LOST, REPORT } Phase;
 typedef struct {
@@ -48,7 +51,13 @@ static void star(float x,float y,float r,Color color) {
 }
 
 static void prepareArt(void) {
-#ifdef _WIN32
+#ifdef PLATFORM_WEB
+    title=font("anonymous_pro_bold.ttf",48);
+    mono=font("anonymous_pro_bold.ttf",32);
+    // Keep the wider web headings clear of adjacent controls.
+    if(title.texture.id!=GetFontDefault().texture.id)
+        for(int i=0;i<title.glyphCount;i++) title.glyphs[i].advanceX-=2;
+#elif defined(_WIN32)
     title=font("C:/Windows/Fonts/segoeuib.ttf",48);
     mono=font("C:/Windows/Fonts/consola.ttf",32);
 #else
@@ -387,192 +396,209 @@ static void hud(const Game *g,Vector2 mouse) {
 
 #include "modes.h"
 
+static bool check, failed, finished;
+static int frame, screenshots;
+static RenderTexture2D screen;
+static Game game;
+static void runFrame(void);
+
 int main(int argc,char **argv) {
-    bool check=argc>1 && strcmp(argv[1],"--check")==0;
+    check=argc>1 && strcmp(argv[1],"--check")==0;
+#ifndef PLATFORM_WEB
     SetConfigFlags(FLAG_MSAA_4X_HINT | (check?FLAG_WINDOW_HIDDEN:FLAG_WINDOW_RESIZABLE));
+#endif
     InitWindow(SCR_W,SCR_H,"Astral Express | Warp Navigator");
     if(!IsWindowReady()) return 1;
     SetExitKey(KEY_NULL);
+#ifndef PLATFORM_WEB
     if(!check) {
         SetWindowMinSize(800,450);
         SetTargetFPS(60);
     }
+#endif
     prepareArt();
-    RenderTexture2D screen=LoadRenderTexture(SCR_W,SCR_H);
+    screen=LoadRenderTexture(SCR_W,SCR_H);
     SetTextureFilter(screen.texture,TEXTURE_FILTER_BILINEAR);
-    Game game={.method=EULER,.boost=160,.planet=true};
+    game=(Game){.method=EULER,.boost=160,.planet=true};
     game.flight=simulate(game.method,1,160,game.planet);
     game.energy=energyProfile(&game.flight);
-    Mode mode=check?CLASSIC:HOME;
-    int focus=0;
-    Session session={0};
-    float clock=0;
-    int frame=0, screenshots=0;
-    bool failed=false;
-    while(!WindowShouldClose()) {
-        float scale=fminf(GetScreenWidth()/1280.f,GetScreenHeight()/720.f);
-        if(scale<=0) { WaitTime(.05); continue; }
-        Rectangle dest={(GetScreenWidth()-1280*scale)/2,(GetScreenHeight()-720*scale)/2,1280*scale,720*scale};
-        Vector2 mouse={(GetMouseX()-dest.x)/scale,(GetMouseY()-dest.y)/scale};
-        float dt=check?1.f/30:fminf(GetFrameTime(),.08f);
-        clock+=dt;
-        bool click=IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-        bool escape=IsKeyPressed(KEY_ESCAPE);
-        if(check && frame<456){
-            if(frame==0) {
-                input(&game,(Vector2){700,110},true);
-                if(!game.trapezoid) failed=true;
-                input(&game,(Vector2){700,110},true);
-                input(&game,(Vector2){900,41},true);
-                if(game.planet || game.flight.duration!=DURATION) failed=true;
-                input(&game,(Vector2){900,41},true);
-                if(!game.planet || game.flight.duration>=DURATION) failed=true;
-                input(&game,(Vector2){593,645},true);
-                if(game.flight.outcome!=CLEAR || game.stepIndex!=1) failed=true;
-                input(&game,(Vector2){536,645},true);
-                input(&game,(Vector2){841,645},true);
-                if(game.boost!=155) failed=true;
-                input(&game,(Vector2){896,645},true);
-            }
-            if(frame==1 || frame==201)
-                input(&game,(Vector2){1100,635},true);
-            if(frame==202) {
-                input(&game,(Vector2){100,635},true);
-                input(&game,(Vector2){1100,635},true);
-            }
-            if(frame==450 || frame==454) {
-                input(&game,(Vector2){430,40},true);
-                if(!analysis.open || analysis.runs[game.method][game.stepIndex].error!=game.flight.error) failed=true;
-            }
-            if(frame==451 || frame==455) {
-                input(&game,(Vector2){955,40},true);
-                if(!analysis.energyView) failed=true;
-                const Flight *run=&analysis.runs[analysis.method][analysis.index];
-                EnergyProfile profile=energyProfile(run);
-                Energy applied=energyAt(&game.flight,&game.energy,game.flight.duration);
-                if(profile.cumulative[run->count].simpson!=applied.simpson ||
-                   profile.cumulative[run->count].trap!=applied.trap) failed=true;
-            }
-            if(frame==452) {
-                input(&game,(Vector2){955,40},true);
-                if(analysis.energyView) failed=true;
-                input(&game,(Vector2){610,350},true);
-                input(&game,(Vector2){250,425},true);
-                input(&game,(Vector2){1210,420},true);
-                if(analysis.method!=EULER || analysis.index!=4 || analysis.page!=1) failed=true;
-            }
-            if(frame==452) {
-                for(int i=0;i<20;i++) input(&game,(Vector2){1210,420},true);
-                if(analysis.page!=pageCount(&analysis)-1) failed=true;
-            }
-            if(frame==453) {
-                input(&game,(Vector2){1150,40},true);
-                if(analysis.open || game.phase!=REPORT || game.method!=RK4 || game.stepIndex!=0) failed=true;
-                input(&game,(Vector2){1100,635},true);
-                input(&game,(Vector2){900,41},true);
-                input(&game,(Vector2){536,645},true);
-                if(game.planet || game.stepIndex!=4) failed=true;
-            }
-        } else if(check && frame<959) {
-            if(frame==456 || frame==706) mode=HOME;
-            if(frame==457 || frame==707){
-                mouse=(Vector2){243,frame==457?359:460};
-                mode=selectMode(&focus,mouse,true,true,0,0,false);
-                if(mode!=(frame==457?AIM:THRUSTER)) failed=true;
-                session=newSession(mode);
-            }
-            if(frame>=458 && frame<=460) {
-                mouse=frame==458?(Vector2){280,425}:(Vector2){180,485};
-                aimInput(&session,mouse,frame==458,frame==460,false);
-            }
-            if(frame==708) transition(&session.ending,FLY);
-            if(frame==717 || frame==723) session.paused=!session.paused;
-            if(mode==AIM || mode==THRUSTER)
-                tickSession(&session,dt,(Thrust){0,frame>=708 && frame<714?-100:0});
-            if(frame==720 && fabs(session.pilot.time-.3)>1e-6) failed=true;
-            if((frame==705 || frame==958) &&
-               (session.ending.phase!=REPORT || session.ending.flight.outcome!=CLEAR)) failed=true;
-        } else if(check) {
-            if(frame==959) {
-                mode=HOME;
-                mouse=(Vector2){255,570};
-                if(selectMode(&focus,mouse,true,false,0,0,false)!=HOME || focus!=3) failed=true;
-            }
-            if(frame==960) {
-                mode=selectMode(&focus,(Vector2){255,570},false,true,0,0,false);
-                if(mode!=PLANET_MODE) failed=true;
-                session=newSession(mode);
-            }
-            if(frame==961) planetInput(&session,(Vector2){680,435},true,false,0,0,0);
-            if(frame==962) planetInput(&session,(Vector2){680,180},false,true,0,0,0);
-            if(frame==963) {
-                transition(&session.ending,FLY);
-                tickSession(&session,4,(Thrust){0});
-                if(!session.pilot.planetHit || session.ending.phase!=REPORT) failed=true;
-            }
-            if(frame==964) {
-                sessionInput(&session,mode,(Vector2){1100,635},true,dt);
-                planetInput(&session,(Vector2){0},false,false,-2,0,0);
-                if(session.pilot.planet.y!=180 || session.pilot.planet.strength!=.5) failed=true;
-            }
-            if(frame==965) {
-                sessionInput(&session,mode,(Vector2){1100,635},true,dt);
-                planetInput(&session,(Vector2){0},false,false,1,10,10);
-            }
-            if(frame>965) tickSession(&session,dt,(Thrust){0});
-            if(frame==1210 && (session.ending.phase!=REPORT || session.ending.flight.outcome!=CLEAR ||
-               fabs(session.pilot.s.y-345.437489)>1e-5)) failed=true;
-        } else if(mode==HOME) {
-            if(escape) break;
-            Vector2 move=GetMouseDelta();
-            mode=selectMode(&focus,mouse,move.x || move.y,click,
-                            IsKeyPressed(KEY_DOWN)-IsKeyPressed(KEY_UP),
-                            IsKeyPressed(KEY_ONE)?1:IsKeyPressed(KEY_TWO)?2:IsKeyPressed(KEY_THREE)?3:
-                            IsKeyPressed(KEY_FOUR)?4:0,
-                            IsKeyPressed(KEY_ENTER));
-            if(mode>=AIM) session=newSession(mode);
-        } else if(escape || (click && !analysis.open && CheckCollisionPointRec(mouse,mode==CLASSIC?classicMenu:homeBtn))) {
-            if(mode==CLASSIC && analysis.open) analysis.open=false;
-            else mode=HOME;
-        } else if(mode==CLASSIC) input(&game,mouse,click);
-        else sessionInput(&session,mode,mouse,click,dt);
-        if(mode==CLASSIC && !analysis.open) update(&game,dt);
-        BeginTextureMode(screen);
-        ClearBackground(ink);
-        if(mode==HOME) drawMenu(focus,clock);
-        else if(mode!=CLASSIC) drawSession(&session,mode,clock,mouse);
-        else if(analysis.open) drawAnalysis(&analysis,&game,mouse);
-        else {
-            scene(&game,clock,defaultPlanet);
-            hud(&game,mouse);
-        }
-        EndTextureMode();
-        BeginDrawing();
-        ClearBackground(BLACK);
-        DrawTexturePro(screen.texture,(Rectangle){0,0,SCR_W,-SCR_H},dest,(Vector2){0},0,WHITE);
-        EndDrawing();
-        if(check){
-            if ((frame==134 && game.phase!=CRASH) ||
-                (frame==200 && (game.phase!=REPORT || game.flight.outcome!=IMPACT)) ||
-                (frame==360 && game.phase!=TUNNEL) ||
-                (frame==449 && (game.phase!=REPORT || game.flight.outcome!=CLEAR))) failed=true;
-            if(frame==0 || frame==262 || frame==134 || frame==200 || frame==360 || frame==449 ||
-               frame==450 || frame==451 || frame==452 || frame==454 || frame==455 ||
-               frame==456 || frame==459 || frame==705 || frame==707 || frame==713 || frame==720 || frame==958 ||
-               frame==959 || frame==960 || frame==962 || frame==963 || frame==964 || frame==1020 || frame==1210){
-                Image img=LoadImageFromTexture(screen.texture);
-                ImageFlipVertical(&img);
-                screenshots+=ExportImage(img,TextFormat("check-%d.png",frame));
-                UnloadImage(img);
-            }
-            if(++frame==1211) break;
-        }
-    }
+#ifdef PLATFORM_WEB
+    emscripten_set_main_loop(runFrame,0,1);
+#else
+    while(!finished && !WindowShouldClose()) runFrame();
     UnloadRenderTexture(screen);
     UnloadRenderTexture(train);
     UnloadTexture(sky);
     if(title.texture.id!=GetFontDefault().texture.id) UnloadFont(title);
     if(mono.texture.id!=GetFontDefault().texture.id) UnloadFont(mono);
     CloseWindow();
+#endif
     return check && (failed || screenshots!=25);
+}
+
+static void runFrame(void) {
+    static Mode mode=HOME;
+    static int focus;
+    static Session session;
+    static float clock;
+    if(check && frame==0) mode=CLASSIC;
+    float scale=fminf(GetScreenWidth()/1280.f,GetScreenHeight()/720.f);
+    if(scale<=0) { WaitTime(.05); return; }
+    Rectangle dest={(GetScreenWidth()-1280*scale)/2,(GetScreenHeight()-720*scale)/2,1280*scale,720*scale};
+    Vector2 mouse={(GetMouseX()-dest.x)/scale,(GetMouseY()-dest.y)/scale};
+    float dt=check?1.f/30:fminf(GetFrameTime(),.08f);
+    clock+=dt;
+    bool click=IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    bool escape=IsKeyPressed(KEY_ESCAPE);
+    if(check && frame<456){
+        if(frame==0) {
+            input(&game,(Vector2){700,110},true);
+            if(!game.trapezoid) failed=true;
+            input(&game,(Vector2){700,110},true);
+            input(&game,(Vector2){900,41},true);
+            if(game.planet || game.flight.duration!=DURATION) failed=true;
+            input(&game,(Vector2){900,41},true);
+            if(!game.planet || game.flight.duration>=DURATION) failed=true;
+            input(&game,(Vector2){593,645},true);
+            if(game.flight.outcome!=CLEAR || game.stepIndex!=1) failed=true;
+            input(&game,(Vector2){536,645},true);
+            input(&game,(Vector2){841,645},true);
+            if(game.boost!=155) failed=true;
+            input(&game,(Vector2){896,645},true);
+        }
+        if(frame==1 || frame==201)
+            input(&game,(Vector2){1100,635},true);
+        if(frame==202) {
+            input(&game,(Vector2){100,635},true);
+            input(&game,(Vector2){1100,635},true);
+        }
+        if(frame==450 || frame==454) {
+            input(&game,(Vector2){430,40},true);
+            if(!analysis.open || analysis.runs[game.method][game.stepIndex].error!=game.flight.error) failed=true;
+        }
+        if(frame==451 || frame==455) {
+            input(&game,(Vector2){955,40},true);
+            if(!analysis.energyView) failed=true;
+            const Flight *run=&analysis.runs[analysis.method][analysis.index];
+            EnergyProfile profile=energyProfile(run);
+            Energy applied=energyAt(&game.flight,&game.energy,game.flight.duration);
+            if(profile.cumulative[run->count].simpson!=applied.simpson ||
+               profile.cumulative[run->count].trap!=applied.trap) failed=true;
+        }
+        if(frame==452) {
+            input(&game,(Vector2){955,40},true);
+            if(analysis.energyView) failed=true;
+            input(&game,(Vector2){610,350},true);
+            input(&game,(Vector2){250,425},true);
+            input(&game,(Vector2){1210,420},true);
+            if(analysis.method!=EULER || analysis.index!=4 || analysis.page!=1) failed=true;
+        }
+        if(frame==452) {
+            for(int i=0;i<20;i++) input(&game,(Vector2){1210,420},true);
+            if(analysis.page!=pageCount(&analysis)-1) failed=true;
+        }
+        if(frame==453) {
+            input(&game,(Vector2){1150,40},true);
+            if(analysis.open || game.phase!=REPORT || game.method!=RK4 || game.stepIndex!=0) failed=true;
+            input(&game,(Vector2){1100,635},true);
+            input(&game,(Vector2){900,41},true);
+            input(&game,(Vector2){536,645},true);
+            if(game.planet || game.stepIndex!=4) failed=true;
+        }
+    } else if(check && frame<959) {
+        if(frame==456 || frame==706) mode=HOME;
+        if(frame==457 || frame==707){
+            mouse=(Vector2){243,frame==457?359:460};
+            mode=selectMode(&focus,mouse,true,true,0,0,false);
+            if(mode!=(frame==457?AIM:THRUSTER)) failed=true;
+            session=newSession(mode);
+        }
+        if(frame>=458 && frame<=460) {
+            mouse=frame==458?(Vector2){280,425}:(Vector2){180,485};
+            aimInput(&session,mouse,frame==458,frame==460,false);
+        }
+        if(frame==708) transition(&session.ending,FLY);
+        if(frame==717 || frame==723) session.paused=!session.paused;
+        if(mode==AIM || mode==THRUSTER)
+            tickSession(&session,dt,(Thrust){0,frame>=708 && frame<714?-100:0});
+        if(frame==720 && fabs(session.pilot.time-.3)>1e-6) failed=true;
+        if((frame==705 || frame==958) &&
+           (session.ending.phase!=REPORT || session.ending.flight.outcome!=CLEAR)) failed=true;
+    } else if(check) {
+        if(frame==959) {
+            mode=HOME;
+            mouse=(Vector2){255,570};
+            if(selectMode(&focus,mouse,true,false,0,0,false)!=HOME || focus!=3) failed=true;
+        }
+        if(frame==960) {
+            mode=selectMode(&focus,(Vector2){255,570},false,true,0,0,false);
+            if(mode!=PLANET_MODE) failed=true;
+            session=newSession(mode);
+        }
+        if(frame==961) planetInput(&session,(Vector2){680,435},true,false,0,0,0);
+        if(frame==962) planetInput(&session,(Vector2){680,180},false,true,0,0,0);
+        if(frame==963) {
+            transition(&session.ending,FLY);
+            tickSession(&session,4,(Thrust){0});
+            if(!session.pilot.planetHit || session.ending.phase!=REPORT) failed=true;
+        }
+        if(frame==964) {
+            sessionInput(&session,mode,(Vector2){1100,635},true,dt);
+            planetInput(&session,(Vector2){0},false,false,-2,0,0);
+            if(session.pilot.planet.y!=180 || session.pilot.planet.strength!=.5) failed=true;
+        }
+        if(frame==965) {
+            sessionInput(&session,mode,(Vector2){1100,635},true,dt);
+            planetInput(&session,(Vector2){0},false,false,1,10,10);
+        }
+        if(frame>965) tickSession(&session,dt,(Thrust){0});
+        if(frame==1210 && (session.ending.phase!=REPORT || session.ending.flight.outcome!=CLEAR ||
+           fabs(session.pilot.s.y-345.437489)>1e-5)) failed=true;
+    } else if(mode==HOME) {
+#ifndef PLATFORM_WEB
+        if(escape) { finished=true; return; }
+#endif
+        Vector2 move=GetMouseDelta();
+        mode=selectMode(&focus,mouse,move.x || move.y,click,
+                        IsKeyPressed(KEY_DOWN)-IsKeyPressed(KEY_UP),
+                        IsKeyPressed(KEY_ONE)?1:IsKeyPressed(KEY_TWO)?2:IsKeyPressed(KEY_THREE)?3:
+                        IsKeyPressed(KEY_FOUR)?4:0,
+                        IsKeyPressed(KEY_ENTER));
+        if(mode>=AIM) session=newSession(mode);
+    } else if(escape || (click && !analysis.open && CheckCollisionPointRec(mouse,mode==CLASSIC?classicMenu:homeBtn))) {
+        if(mode==CLASSIC && analysis.open) analysis.open=false;
+        else mode=HOME;
+    } else if(mode==CLASSIC) input(&game,mouse,click);
+    else sessionInput(&session,mode,mouse,click,dt);
+    if(mode==CLASSIC && !analysis.open) update(&game,dt);
+    BeginTextureMode(screen);
+    ClearBackground(ink);
+    if(mode==HOME) drawMenu(focus,clock);
+    else if(mode!=CLASSIC) drawSession(&session,mode,clock,mouse);
+    else if(analysis.open) drawAnalysis(&analysis,&game,mouse);
+    else {
+        scene(&game,clock,defaultPlanet);
+        hud(&game,mouse);
+    }
+    EndTextureMode();
+    BeginDrawing();
+    ClearBackground(BLACK);
+    DrawTexturePro(screen.texture,(Rectangle){0,0,SCR_W,-SCR_H},dest,(Vector2){0},0,WHITE);
+    EndDrawing();
+    if(check){
+        if ((frame==134 && game.phase!=CRASH) ||
+            (frame==200 && (game.phase!=REPORT || game.flight.outcome!=IMPACT)) ||
+            (frame==360 && game.phase!=TUNNEL) ||
+            (frame==449 && (game.phase!=REPORT || game.flight.outcome!=CLEAR))) failed=true;
+        if(frame==0 || frame==262 || frame==134 || frame==200 || frame==360 || frame==449 ||
+           frame==450 || frame==451 || frame==452 || frame==454 || frame==455 ||
+           frame==456 || frame==459 || frame==705 || frame==707 || frame==713 || frame==720 || frame==958 ||
+           frame==959 || frame==960 || frame==962 || frame==963 || frame==964 || frame==1020 || frame==1210){
+            Image img=LoadImageFromTexture(screen.texture);
+            ImageFlipVertical(&img);
+            screenshots+=ExportImage(img,TextFormat("check-%d.png",frame));
+            UnloadImage(img);
+        }
+        if(++frame==1211) finished=true;
+    }
 }

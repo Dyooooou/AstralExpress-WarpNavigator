@@ -67,7 +67,9 @@ static void drawMenu(int focus,float clock) {
     }
     DrawLine(60,638,1220,638,grid);
     label(mono,"1 - 4   Quick start      UP / DOWN   Select      ENTER   Play",62,661,17,muted);
+#ifndef PLATFORM_WEB
     label(mono,"ESC   Quit",1108,661,17,pale);
+#endif
 }
 
 typedef struct {

@@ -4,6 +4,19 @@ Prototipe game Komputasi Numerik dengan C99 dan Raylib. Misi pertama menguji pen
 
 ![Menu pemilihan mode](docs/menu.png)
 
+## Main di browser
+
+[Mainkan Warp Navigator di GitHub Pages](https://dyooooou.github.io/AstralExpress-WarpNavigator/). Gunakan browser dengan WebGL dan WebAssembly, keyboard, serta mouse. Tekan 1–4 untuk memilih mode dan Esc untuk kembali ke menu. Tutup tab untuk keluar.
+
+Versi web memakai kode C dan simulasi yang sama dengan versi desktop. Untuk membangun ulang di Windows, gunakan paket Raylib 5.5 dengan `libraylib.web.a`, contoh font Anonymous Pro, dan Emscripten 3.1.71. Jalankan dari direktori proyek di PowerShell.
+
+```powershell
+.\web\build.ps1 -RaylibRoot C:\raylib
+python -m http.server 8724 --bind 127.0.0.1 --directory web/dist
+```
+
+Buka [pratinjau lokal](http://127.0.0.1:8724/). GitHub Pages menyajikan isi `web/dist` dari root cabang `gh-pages`. Setelah mengubah kode di `main`, bangun ulang dan perbarui cabang tersebut untuk menerbitkan versi baru.
+
 ## Main di Windows
 
 Buka `warp-menu.exe` untuk versi empat mode. Build ini membiarkan `navigator.exe` lama tetap utuh. Untuk membangun ulang dari kode sumber, gunakan GCC, Make dan Raylib 5.5. Pastikan header dan pustaka Raylib bisa ditemukan GCC. Dari direktori proyek jalankan perintah berikut di PowerShell.

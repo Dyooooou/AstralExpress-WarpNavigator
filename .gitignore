@@ -6,4 +6,5 @@
 /test_flight
 /check-*.png
 /.mode-review/
+/web/dist/
 /.vscode/
